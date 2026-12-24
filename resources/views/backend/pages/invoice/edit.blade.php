@@ -247,6 +247,9 @@
                                                     <td class="table_data_style_left">{{ ++$key }}</td>
                                                     <td style="">
                                                         {{ $item->product->name }}
+                                                        @if (!empty($item->product?->company))
+                                                            <br><small class="text-info font-weight-bold">{{ $item->product->company }}</small>
+                                                        @endif
                                                         <input type="hidden" value="{{ $item->product_id }}"
                                                             name="product_id[]" />
                                                         
@@ -706,8 +709,10 @@
                     req: req.term
                 }, (data) => {
                     res($.map(data, function(item) {
+                        let compText = item.company ? " [" + item.company + "]" : "";
                         return {
                             id: item.id,
+                            label: item.name + compText + (item.barcode ? " - " + item.barcode : ""),
                             value: item.name + (item.barcode ? " " + item.barcode : ""),
                             price: item.selling_price
                         }
@@ -902,6 +907,7 @@
                     <td class="table_data_style_left">-</td>
                     <td style="min-width: 100px;">
                     ${data.product.name} ${data.product.barcode ? " - " + data.product.barcode : ""}
+                    ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
                     <div class="mt-1">${variation_data}</div>
                     ${expire_data}
                     ${imei_data}

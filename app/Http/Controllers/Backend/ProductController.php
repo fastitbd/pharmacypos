@@ -99,6 +99,7 @@ class ProductController extends Controller
                     $q->where('barcode', $barcodeVal)
                       ->orWhere('barcode', 'like', "%{$barcodeVal}%")
                       ->orWhere('name', 'like', "%{$barcodeVal}%")
+                      ->orWhere('company', 'like', "%{$barcodeVal}%")
                       ->orWhereHas('product_variations', function($vq) use ($barcodeVal) {
                           $vq->where('barcode', $barcodeVal)->orWhere('barcode', 'like', "%{$barcodeVal}%");
                       });
@@ -818,18 +819,21 @@ class ProductController extends Controller
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('barcode', 'like', "%{$search}%");
+                  ->orWhere('barcode', 'like', "%{$search}%")
+                  ->orWhere('company', 'like', "%{$search}%");
             });
         }
 
         $products = $query->orderBy('name', 'asc')
             ->limit(30)
-            ->get(['id', 'name', 'barcode']);
+            ->get(['id', 'name', 'barcode', 'company']);
 
         $results = $products->map(function ($item) {
             return [
                 'id' => $item->id,
-                'text' => $item->name . ($item->barcode ? " ({$item->barcode})" : ''),
+                'text' => $item->name
+                    . ($item->company ? " [{$item->company}]" : '')
+                    . ($item->barcode ? " ({$item->barcode})" : ''),
             ];
         });
 

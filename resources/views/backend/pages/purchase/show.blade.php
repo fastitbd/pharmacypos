@@ -97,6 +97,15 @@
                             <div class="detail-label">{{ __('Supplier') }}</div>
                             <div class="detail-value">{{ $purchase->supplier?->name }} ({{ $purchase->supplier?->phone ?? 'N/A' }})</div>
                         </div>
+                        @php
+                            $showCompanies = $purchase->purchaseItems->pluck('product.company')->filter()->unique()->values();
+                        @endphp
+                        @if ($showCompanies->isNotEmpty())
+                            <div class="col-md-4 col-sm-6 mb-3">
+                                <div class="detail-label">{{ __('Company') }}</div>
+                                <div class="detail-value">{{ $showCompanies->implode(', ') }}</div>
+                            </div>
+                        @endif
                         <div class="col-md-4 col-sm-6 mb-3">
                             <div class="detail-label">{{ __('Branch') }}</div>
                             <div class="detail-value">{{ $purchase->branch?->name ?? __('N/A') }}</div>
@@ -134,6 +143,9 @@
                                         <td>{{ $index + 1 }}</td>
                                         <td>
                                             <strong>{{ $item->product?->name }}</strong>
+                                            @if (!empty($item->product?->company))
+                                                <br><small class="text-info font-weight-bold">{{ __('Company') }}: {{ $item->product->company }}</small>
+                                            @endif
                                             @if ($item->is_return == 1)
                                                 <span class="badge badge-danger ml-1">{{ __('Return') }}</span>
                                             @endif

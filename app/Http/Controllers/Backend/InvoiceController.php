@@ -53,7 +53,7 @@ class InvoiceController extends Controller
         $userBranchId = auth()->user()->branch_id ?? null;
         $filterBranchId = session('branch_filter_id', null);
 
-        $query = Invoice::with('customer', 'user');
+        $query = Invoice::with('customer', 'user', 'invoiceItems.product');
         $custQuery = Customer::orderByRaw("CASE WHEN id = 1 THEN 0 ELSE 1 END")->orderBy('name', 'asc');
         if (!($userBranchId == 1 && !$filterBranchId)) {
             $custActiveBranchId = ($userBranchId == 1 && $filterBranchId) ? $filterBranchId : $userBranchId;
@@ -103,7 +103,8 @@ class InvoiceController extends Controller
                   ->orWhereHas('invoiceItems.product', function ($subQ) use ($barcodeVal) {
                       $subQ->where('barcode', $barcodeVal)
                            ->orWhere('barcode', 'like', "%{$barcodeVal}%")
-                           ->orWhere('name', 'like', "%{$barcodeVal}%");
+                           ->orWhere('name', 'like', "%{$barcodeVal}%")
+                           ->orWhere('company', 'like', "%{$barcodeVal}%");
                   })
                   ->orWhereHas('invoiceItems', function ($subQ) use ($barcodeVal) {
                       $subQ->where('imei', 'like', "%{$barcodeVal}%");
@@ -200,7 +201,8 @@ class InvoiceController extends Controller
                   ->orWhereHas('invoiceItems.product', function ($subQ) use ($barcodeVal) {
                       $subQ->where('barcode', $barcodeVal)
                            ->orWhere('barcode', 'like', "%{$barcodeVal}%")
-                           ->orWhere('name', 'like', "%{$barcodeVal}%");
+                           ->orWhere('name', 'like', "%{$barcodeVal}%")
+                           ->orWhere('company', 'like', "%{$barcodeVal}%");
                   })
                   ->orWhereHas('invoiceItems', function ($subQ) use ($barcodeVal) {
                       $subQ->where('imei', 'like', "%{$barcodeVal}%");
@@ -2722,6 +2724,7 @@ class InvoiceController extends Controller
             return [
                 'id' => $product->id,
                 'name' => $product->name,
+                'company' => $product->company,
                 'barcode' => $product->barcode,
                 'selling_price' => $product->selling_price,
                 'stock_qty' => product_stock($product),

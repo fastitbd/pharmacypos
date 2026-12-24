@@ -121,6 +121,26 @@
                                             </select>
                                         </div>
                                     </div>
+                                    {{-- Company Name (under Supplier) --}}
+                                    @php
+                                        $existingCompanies = $purchase->purchaseItems->pluck('product.company')->filter()->unique()->values();
+                                    @endphp
+                                    <div class="mt-2">
+                                        <label class="form-label font-weight-bold mb-1">{{ __('Company Name') }}</label>
+                                        <select class="select2" id="company_filter" name="company_filter">
+                                            <option value="">{{ __('All Companies') }}</option>
+                                            @foreach ($companies ?? [] as $company)
+                                                <option value="{{ $company }}" {{ ($existingCompanies->count() === 1 && $existingCompanies->first() === $company) ? 'selected' : '' }}>{{ $company }}</option>
+                                            @endforeach
+                                        </select>
+                                        @if ($existingCompanies->count() > 1)
+                                            <div class="mt-1">
+                                                @foreach ($existingCompanies as $comp)
+                                                    <span class="badge badge-info mr-1">{{ $comp }}</span>
+                                                @endforeach
+                                            </div>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
                             <hr>
@@ -183,6 +203,9 @@
                                             <td class="table_data_style_left">
                                                 {{-- Product Name --}}
                                                 {{ $item->product?->name }} - {{ $item->product?->barcode }}
+                                                @if (!empty($item->product?->company))
+                                                    <br><small class="text-info font-weight-bold">{{ $item->product->company }}</small>
+                                                @endif
                                                 <input type="hidden" value="{{ $item->product_id }}"
                                                     name="product_id[{{ $key }}]" />
                                             </td>
@@ -668,13 +691,17 @@
                 variation_code = req.term.substring(6);
                 let url = "{{ route('purchase.search') }}";
                 let branchId = $('#branch_id').val();
+                let company = $('#company_filter').val() || '';
                 $.get(url, {
                     req: barcode,
-                    branch_id: branchId
+                    branch_id: branchId,
+                    company: company
                 }, (data) => {
                     res($.map(data, function(item) {
+                        let compText = item.company ? " [" + item.company + "]" : "";
                         return {
                             id: item.id,
+                            label: item.name + compText + " - " + item.barcode,
                             value: item.name + " " + item.barcode,
                             price: item.purchase_price
                         }
@@ -799,6 +826,7 @@
                 <tr id="tbody_tr">
                     <td class="table_data_style_left" style="min-width: 100px;">
                         ${data.product.name + " - " + data.product.barcode }
+                        ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
                         <input type="hidden" class="name" value="${name.replace(/[&\/\\#,+()$~%.'":*?<>{}]/g, '')}" name="name[]" />
                         <input type="hidden" value="${data.product.id}" name="product_id[${indexToUse}]" />
                     </td>

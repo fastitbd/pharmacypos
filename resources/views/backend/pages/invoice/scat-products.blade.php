@@ -25,6 +25,9 @@
             <div class="product-body py-2" style="padding: 6px 4px;">
                 <div class="text-center">
                     <h6 class="mt-1 mb-1" style="font-size: 12px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">{{ $product->name }}</h6>
+                    @if (!empty($product->company))
+                        <small class="text-primary font-weight-bold d-block" style="font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $product->company }}">{{ $product->company }}</small>
+                    @endif
                     <small class="font-weight-bold d-block">{{ $product->selling_price }} {{ empty(get_setting('com_currency')) ?: get_setting('com_currency') }}</small>
                     <small class="stock text-muted d-block" style="font-size: 10px;">{{ __('Stock') }}: {{ $stock_qty }}</small>
                 </div>

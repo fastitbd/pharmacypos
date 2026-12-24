@@ -68,6 +68,16 @@
                                                 </a>
                                             </div>
                                         </div>
+                                        {{-- Company Name (under Supplier) --}}
+                                        <div class="mt-2">
+                                            <label class="form-label font-weight-bold mb-1">{{ __('Company Name') }}</label>
+                                            <select class="select2" id="company_filter" name="company_filter">
+                                                <option value="">{{ __('All Companies') }}</option>
+                                                @foreach ($companies ?? [] as $company)
+                                                    <option value="{{ $company }}">{{ $company }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
                                     </div>
                                 </div>
                                 <hr>
@@ -291,6 +301,16 @@
                                                 </a>
                                             </div>
                                         </div>
+                                    </div>
+                                    {{-- Company Name (under Supplier) --}}
+                                    <div class="mt-2">
+                                        <label class="form-label font-weight-bold mb-1">{{ __('Company Name') }}</label>
+                                        <select class="select2" id="company_filter" name="company_filter">
+                                            <option value="">{{ __('All Companies') }}</option>
+                                            @foreach ($companies ?? [] as $company)
+                                                <option value="{{ $company }}">{{ $company }}</option>
+                                            @endforeach
+                                        </select>
                                     </div>
                                 </div>
                             </div>
@@ -572,14 +592,17 @@
 
                     let url = "{{ route('purchase.search') }}";
                     let branchId = $('#branch_id').val();
+                    let company = $('#company_filter').val() || '';
                     $.get(url, {
                         req: barcode,
-                        branch_id: branchId
+                        branch_id: branchId,
+                        company: company
                     }, function(data) {
                         res($.map(data, function(item) {
+                            let compText = item.company ? " [" + item.company + "]" : "";
                             return {
                                 id: item.id,
-                                label: item.name + " (" + item.selling_price +
+                                label: item.name + compText + " (" + item.selling_price +
                                     " {{ empty(get_setting('com_currency')) ?: get_setting('com_currency') }}) - " +
                                     item.barcode,
                                 value: item.name + " " + item.barcode,
@@ -668,6 +691,7 @@
                                             <td>${count}</td>
                                             <td>
                                                 ${data.product.name} - ${data.product.barcode}
+                                                ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
                                                 <input type="hidden" value="${data.product.id}" name="new_product[${index}]" class="product">
                                             </td>
                                             @if (env('APP_IMEI') == 'yes')
@@ -771,6 +795,7 @@
                                     <td>${count}</td>
                                     <td>
                                         ${data.product.name} - ${data.product.barcode}
+                                        ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
                                         <input type="hidden" value="${data.product.id}" name="new_product[${data.product.id}]" class="product">
                                     </td>
                                     @if (env('APP_IMEI') == 'yes')

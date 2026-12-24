@@ -105,6 +105,7 @@
                                     <th class="header_style_left">{{ __('#SL') }}</th>
                                     <th>{{ __('Branch') }}</th>
                                     <th>{{ __('Name') }}</th>
+                                    <th>{{ __('Company') }}</th>
                                     <th>{{ __('Barcode') }}</th>
                                     @if (env('APP_IMEI') == 'yes')
                                         <th>{{ __('IMEI') }}</th>
@@ -174,6 +175,13 @@
                                                         </select>
                                                     </div>
                                                 @endif
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if (!empty($data->company))
+                                                <span class="badge badge-info">{{ $data->company }}</span>
+                                            @else
+                                                <span class="text-muted">-</span>
                                             @endif
                                         </td>
                                         <td>{{ $data->barcode }}</td>

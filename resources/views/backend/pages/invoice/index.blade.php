@@ -206,6 +206,7 @@
                                     <th> {{ __('Date') }} </th>
                                     <th> {{ __('Invoice No') }} </th>
                                     <th> {{ __('Customer') }} </th>
+                                    <th> {{ __('Company') }} </th>
                                     <th> {{ __('Total Amount') }} </th>
                                     <th> {{ __('Total Paid') }} </th>
                                     <th> {{ __('Total Due') }} </th>
@@ -247,6 +248,18 @@
                                             @endif
                                         </td>
                                         <td>{{ $data->customer->name }}</td>
+                                        @php
+                                            $invoiceCompanies = $data->invoiceItems->pluck('product.company')->filter()->unique()->values();
+                                        @endphp
+                                        <td>
+                                            @if ($invoiceCompanies->isNotEmpty())
+                                                @foreach ($invoiceCompanies as $comp)
+                                                    <span class="badge badge-info mb-1">{{ $comp }}</span>
+                                                @endforeach
+                                            @else
+                                                <span class="text-muted">-</span>
+                                            @endif
+                                        </td>
                                         @php
                                             $purchaseCost = 0;
                                             $saleCost = 0;
@@ -337,14 +350,14 @@
                                      </tr>
                                 @empty
                                      <tr>
-                                         <td colspan="9" class="text-center text-danger no_data_style">{{ __('No Invoice Found') }}
+                                         <td colspan="10" class="text-center text-danger no_data_style">{{ __('No Invoice Found') }}
                                          </td>
                                      </tr>
                                 @endforelse
                              </tbody>
                              <tfoot>
                                  <tr class="text-right header_bg">
-                                     <td colspan="4" class="header_style_left text-white "><strong>{{ __('Total') }}: </strong></td>
+                                     <td colspan="5" class="header_style_left text-white "><strong>{{ __('Total') }}: </strong></td>
                                      <td> <strong class="text-white ">{{ number_format($total_amt, 2) }} </strong></td>
                                      <td> <strong class="text-white ">{{ number_format($total_paid, 2) }} </strong></td>
                                      <td> <strong class="text-white ">{{ number_format($total_due, 2) }} </strong></td>
@@ -437,6 +450,15 @@
                                                               <div class="text-muted small modal-detail-label">{{ __('Customer') }}</div>
                                                               <div class="font-weight-bold modal-detail-value">{{ $data->customer->name }} ({{ $data->customer->phone }})</div>
                                                           </div>
+                                                          @php
+                                                              $modalInvCompanies = $data->invoiceItems->pluck('product.company')->filter()->unique()->values();
+                                                          @endphp
+                                                          @if ($modalInvCompanies->isNotEmpty())
+                                                              <div class="col-6 mb-2">
+                                                                  <div class="text-muted small modal-detail-label">{{ __('Company') }}</div>
+                                                                  <div class="font-weight-bold modal-detail-value">{{ $modalInvCompanies->implode(', ') }}</div>
+                                                              </div>
+                                                          @endif
                                                           <div class="col-6 mb-2">
                                                               <div class="text-muted small modal-detail-label">{{ __('Branch') }}</div>
                                                               <div class="font-weight-bold modal-detail-value">{{ $data->branch?->name ?? 'N/A' }}</div>
@@ -622,6 +644,9 @@
                                                                   <td>{{ $loop->iteration }}</td>
                                                                   <td>
                                                                       <strong>{{ $m_item->product?->name }}</strong>
+                                                                      @if (!empty($m_item->product?->company))
+                                                                          <br><small class="text-info font-weight-bold">{{ __('Company') }}: {{ $m_item->product->company }}</small>
+                                                                      @endif
                                                                        @if ($m_item->suppliers->isNotEmpty())
                                                                            <span class="badge badge-secondary ml-1">{{ $m_item->suppliers->pluck('name')->implode(', ') }}</span>
                                                                        @endif

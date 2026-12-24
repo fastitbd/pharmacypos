@@ -165,7 +165,8 @@ class OthersController extends Controller
                 ->with('unit.related_unit')
                 ->where(function ($q) use ($query, $matchingProductIds) {
                     $q->where('name', 'LIKE', "%$query%")
-                        ->orWhere('barcode', 'LIKE', "$query%");
+                        ->orWhere('barcode', 'LIKE', "$query%")
+                        ->orWhere('company', 'LIKE', "%$query%");
                     if (!empty($matchingProductIds)) {
                         $q->orWhereIn('id', $matchingProductIds);
                     }
@@ -288,7 +289,8 @@ class OthersController extends Controller
             $products = $productQuery
                 ->where(function ($q) use ($query, $matchingProductIds) {
                     $q->where('name', 'LIKE', "%$query%")
-                        ->orWhere('barcode', 'LIKE', "%$query%");
+                        ->orWhere('barcode', 'LIKE', "%$query%")
+                        ->orWhere('company', 'LIKE', "%$query%");
                     if (!empty($matchingProductIds)) {
                         $q->orWhereIn('id', $matchingProductIds);
                     }

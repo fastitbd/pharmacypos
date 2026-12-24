@@ -4118,6 +4118,9 @@
                                                         </div>
                                                         <div class="product-body">
                                                             <div class="product-name">{{ $product->name }}</div>
+                                                            @if (!empty($product->company))
+                                                                <div class="product-company text-primary" style="font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $product->company }}">{{ $product->company }}</div>
+                                                            @endif
                                                             <div class="product-code">({{ $product->barcode }})</div>
                                                             <div class="stock-status">
                                                                 @if($product->is_service == 1)
@@ -4151,6 +4154,9 @@
                                                         </div>
                                                         <div class="product-body">
                                                             <div class="product-name">{{ $product->name }}</div>
+                                                            @if (!empty($product->company))
+                                                                <div class="product-company text-primary" style="font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $product->company }}">{{ $product->company }}</div>
+                                                            @endif
                                                             <div class="product-code">({{ $product->barcode }})</div>
                                                             <div class="stock-status">
                                                                 <span class="badge badge-info" style="font-size: 10px; padding: 2px 6px;">{{ __('Service Item') }}</span>
@@ -5670,8 +5676,10 @@
                     req: barcode
                 }, (data) => {
                     res($.map(data, function(item) {
+                        let compText = item.company ? " [" + item.company + "]" : "";
                         return {
                             id: item.id,
+                            label: item.name + compText + " - " + item.barcode,
                             value: item.name + " " + item.barcode,
                             price: item.selling_price
                         }
@@ -6027,7 +6035,8 @@
                     localMatches = cachedProducts.filter(p => {
                         let nameMatch = p.name && p.name.toLowerCase().includes(termLower);
                         let barcodeMatch = p.barcode && p.barcode.toString().toLowerCase().includes(termLower);
-                        return nameMatch || barcodeMatch;
+                        let companyMatch = p.company && p.company.toLowerCase().includes(termLower);
+                        return nameMatch || barcodeMatch || companyMatch;
                     });
                 }
 
@@ -6035,9 +6044,10 @@
                 if (localMatches.length === 1 && (localMatches[0].barcode === term || (localMatches[0].name && localMatches[0].name.toLowerCase() === termLower))) {
                     let p = localMatches[0];
                     let outOfStock = (p.stock_qty <= 0 && p.is_service == 0) ? " (Out of Stock)" : "";
+                    let compText = p.company ? " [" + p.company + "]" : "";
                     res([{
                         id: p.id,
-                        label: p.name + " (" + p.selling_price +
+                        label: p.name + compText + " (" + p.selling_price +
                             " {{ empty(get_setting('com_currency')) ?: get_setting('com_currency') }}) - " +
                             (p.barcode || '') + outOfStock,
                         value: p.name + " " + (p.barcode || '') + outOfStock,
@@ -6053,9 +6063,10 @@
                     if (localMatches.length > 0) {
                         let formatted = localMatches.map(p => {
                             let outOfStock = (p.stock_qty <= 0 && p.is_service == 0) ? " (Out of Stock)" : "";
+                            let compText = p.company ? " [" + p.company + "]" : "";
                             return {
                                 id: p.id,
-                                label: p.name + " (" + p.selling_price +
+                                label: p.name + compText + " (" + p.selling_price +
                                     " {{ empty(get_setting('com_currency')) ?: get_setting('com_currency') }}) - " +
                                     (p.barcode || '') + outOfStock,
                                 value: p.name + " " + (p.barcode || '') + outOfStock,
@@ -6085,9 +6096,10 @@
                     if (data && data.length > 0) {
                         res($.map(data, function(item) {
                             let outOfStock = item.stock_qty <= 0 ? " (Out of Stock)" : "";
+                            let compText = item.company ? " [" + item.company + "]" : "";
                             return {
                                 id: item.id,
-                                label: item.name + " (" + item.selling_price +
+                                label: item.name + compText + " (" + item.selling_price +
                                     " {{ empty(get_setting('com_currency')) ?: get_setting('com_currency') }}) - " +
                                     item.barcode + outOfStock,
                                 value: item.name + " " + item.barcode + outOfStock,
@@ -6574,6 +6586,7 @@
                     <tr id="tbody_tr" class="item-row" data-is-service="${data.product.is_service || 0}" data-product-id="${data.product.id}">
                         <td class="table_data_style_left text-left" style="width: 28%; min-width: 120px;">
                             <span class="font-weight-bold">${data.product.name}</span>
+                            ${data.product.company ? `<div class="small text-primary font-weight-bold" style="font-size: 11px;">${data.product.company}</div>` : ''}
                             ${data.product.is_service == 1 ? `<div class="text-info small mt-1 fw-bold">Cost: ${data.product.purchase_price || '0.00'} | Sale: ${data.product.selling_price || '0.00'}</div>` : ''}
                             <div class="mt-1">${variation_data}</div>
                             ${expire_data}

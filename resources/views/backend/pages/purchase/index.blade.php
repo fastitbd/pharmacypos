@@ -167,6 +167,7 @@
                                     <th> {{ __('Date') }} </th>
                                     <th> {{ __('Purchase No') }} </th>
                                     <th> {{ __('Supplier') }} </th>
+                                    <th> {{ __('Company') }} </th>
                                     <th> {{ __('Total Amount') }} </th>
                                     <th> {{ __('Total Paid') }} </th>
                                     <th> {{ __('Total Due') }} </th>
@@ -228,6 +229,7 @@
                                         );
                                         $stock_in = (float) $total_qty;
                                         $available = (float) $sto_qty;
+                                        $purchaseCompanies = $data->purchaseItems->pluck('product.company')->filter()->unique()->values();
 
                                     @endphp
                                     <tr class="text-center">
@@ -235,6 +237,15 @@
                                         <td>{{ $data->date }}</td>
                                         <td>{{ $data->purchase_no }}</td>
                                         <td>{{ $data->supplier?->name }}</td>
+                                        <td>
+                                            @if ($purchaseCompanies->isNotEmpty())
+                                                @foreach ($purchaseCompanies as $comp)
+                                                    <span class="badge badge-info mb-1">{{ $comp }}</span>
+                                                @endforeach
+                                            @else
+                                                <span class="text-muted">-</span>
+                                            @endif
+                                        </td>
                                         <td>{{ number_format($display_total, 2) }}</td>
                                         <td>{{ number_format($display_paid, 2) }}</td>
                                         <td>{{ number_format($display_due, 2) }}</td>
@@ -310,14 +321,14 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="9" class="text-center text-danger no_data_style">{{ __('No Purchase Found') }}
+                                        <td colspan="10" class="text-center text-danger no_data_style">{{ __('No Purchase Found') }}
                                         </td>
                                     </tr>
                                 @endforelse
                             </tbody>
                             <tfoot>
                                 <tr class="text-right header_bg">
-                                    <td colspan="4" class="header_style_left text-white "><strong>{{ __('Total') }}: </strong></td>
+                                    <td colspan="5" class="header_style_left text-white "><strong>{{ __('Total') }}: </strong></td>
                                     <td> <strong class="text-white ">{{ number_format($total_amt, 2) }} </strong></td>
                                     <td> <strong class="text-white ">{{ number_format($total_paid, 2) }} </strong></td>
                                     <td> <strong class="text-white ">{{ number_format($total_due, 2) }} </strong></td>
@@ -385,6 +396,15 @@
                                                             <div class="text-muted small modal-detail-label">{{ __('Supplier') }}</div>
                                                             <div class="font-weight-bold modal-detail-value">{{ $data->supplier?->name }} ({{ $data->supplier?->phone ?? 'N/A' }})</div>
                                                         </div>
+                                                        @php
+                                                            $modalCompanies = $data->purchaseItems->pluck('product.company')->filter()->unique()->values();
+                                                        @endphp
+                                                        @if ($modalCompanies->isNotEmpty())
+                                                            <div class="col-6 mb-2">
+                                                                <div class="text-muted small modal-detail-label">{{ __('Company') }}</div>
+                                                                <div class="font-weight-bold modal-detail-value">{{ $modalCompanies->implode(', ') }}</div>
+                                                            </div>
+                                                        @endif
                                                         <div class="col-6 mb-2">
                                                             <div class="text-muted small modal-detail-label">{{ __('Branch') }}</div>
                                                             <div class="font-weight-bold modal-detail-value">{{ $data->branch?->name ?? 'N/A' }}</div>
@@ -471,6 +491,9 @@
                                                                 <td>{{ $m_idx + 1 }}</td>
                                                                 <td>
                                                                     <strong>{{ $m_item->product?->name }}</strong>
+                                                                    @if (!empty($m_item->product?->company))
+                                                                        <br><small class="text-info font-weight-bold">{{ __('Company') }}: {{ $m_item->product->company }}</small>
+                                                                    @endif
                                                                     @if ($m_item->is_return == 1)
                                                                         <span class="badge badge-danger ml-1">{{ __('Return') }}</span>
                                                                     @endif

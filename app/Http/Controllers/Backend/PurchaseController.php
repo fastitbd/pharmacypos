@@ -71,7 +71,8 @@ class PurchaseController extends Controller
                   ->orWhereHas('purchaseItems.product', function ($subQ) use ($barcodeVal) {
                       $subQ->where('barcode', $barcodeVal)
                            ->orWhere('barcode', 'like', "%{$barcodeVal}%")
-                           ->orWhere('name', 'like', "%{$barcodeVal}%");
+                           ->orWhere('name', 'like', "%{$barcodeVal}%")
+                           ->orWhere('company', 'like', "%{$barcodeVal}%");
                   });
             });
         }
@@ -143,10 +144,9 @@ class PurchaseController extends Controller
                 ->orderBy('name', 'asc')
                 ->get();
             $categoryIds = BranchCategory::where('branch_id', $branchId)->pluck('category_id');
-            $productIds = BranchProduct::where('branch_id', $branchId)->pluck('product_id');
             $rackIds = BranchRack::where('branch_id', $branchId)->pluck('rack_id');
             $categories = Category::whereIn('id', $categoryIds)->orderBy('id', 'desc')->get();
-            $products = Product::whereIn('id', $productIds)->orderBy('name', 'asc')->get();
+            $products = collect();
             $racks = Rack::whereIn('id', $rackIds)->orderBy('name', 'asc')->get();
         } else {
             $suppliers = Supplier::where('status', 1)
@@ -154,16 +154,22 @@ class PurchaseController extends Controller
                 ->orderBy('name', 'asc')
                 ->get();
             $categories = Category::orderBy('name', 'asc')->get();
-            $products = Product::orderBy('name', 'asc')->get();
+            $products = collect();
             $racks = Rack::orderBy('name', 'asc')->get();
         }
+
+        $companies = Product::whereNotNull('company')
+            ->where('company', '!=', '')
+            ->distinct()
+            ->orderBy('company', 'asc')
+            ->pluck('company');
 
         $variations = ProductVariation::with('size')
             ->get();
         $bank_accounts = BankAccount::where('status', 1)->get();
         $allBranch = Branch::get();
 
-        return view('backend.pages.purchase.create', compact('suppliers', 'filterBranchId', 'categories', 'products', 'bank_accounts', 'allBranch', 'racks'));
+        return view('backend.pages.purchase.create', compact('suppliers', 'filterBranchId', 'categories', 'products', 'bank_accounts', 'allBranch', 'racks', 'companies'));
     }
 
     public function store(Request $request)
@@ -438,7 +444,13 @@ class PurchaseController extends Controller
             $racks = Rack::orderBy('name', 'asc')->get();
         }
 
-        return view('backend.pages.purchase.edit', compact('purchase', 'supplier', 'bank_accounts', 'racks'));
+        $companies = Product::whereNotNull('company')
+            ->where('company', '!=', '')
+            ->distinct()
+            ->orderBy('company', 'asc')
+            ->pluck('company');
+
+        return view('backend.pages.purchase.edit', compact('purchase', 'supplier', 'bank_accounts', 'racks', 'companies'));
     }
 
     public function purchaseUpdate(Request $request, $id)
@@ -1202,42 +1214,57 @@ class PurchaseController extends Controller
 
     public function search(Request $request)
     {
-        $query = $request->get('req');
+        $query = trim((string) $request->get('req', ''));
+        $companyFilter = trim((string) $request->get('company', ''));
         $userBranchId = auth()->user()->branch_id;
         $filterBranchId = $request->branch_id ?? session('branch_filter_id', auth()->user()->branch_id);
-
-        $branchProductIds = null;
-        if ($userBranchId == 1) {
-            if ($filterBranchId) {
-                $branchProductIds = BranchProduct::where('branch_id', $filterBranchId)->pluck('product_id');
-            }
-        } else {
-            $branchProductIds = BranchProduct::where('branch_id', $userBranchId)->pluck('product_id');
-        }
+        $targetBranchId = ($userBranchId == 1) ? $filterBranchId : $userBranchId;
 
         // Try to resolve as a variation barcode first
-        $resolved = resolveProductAndVariationFromBarcode($query);
+        $resolved = $query !== '' ? resolveProductAndVariationFromBarcode($query) : ['product_id' => null];
 
-        if ($resolved['product_id']) {
+        if (!empty($resolved['product_id'])) {
             // Exact variation barcode match — return just that product if in branch
             $productsQuery = \App\Models\Product::where('id', $resolved['product_id'])
                 ->where('status', 1);
 
-            if ($branchProductIds !== null) {
-                $productsQuery->whereIn('id', $branchProductIds);
+            if ($targetBranchId) {
+                $productsQuery->whereExists(function ($q) use ($targetBranchId) {
+                    $q->select(DB::raw(1))
+                        ->from('branch_products')
+                        ->whereColumn('branch_products.product_id', 'products.id')
+                        ->where('branch_products.branch_id', $targetBranchId);
+                });
+            }
+
+            if ($companyFilter !== '') {
+                $productsQuery->where('company', $companyFilter);
             }
 
             $products = $productsQuery->limit(10)->get();
         } else {
-            // Fallback: search by name or barcode
-            $productsQuery = Product::where('status', 1)
-                ->where(function ($q) use ($query) {
-                    $q->where('name', 'LIKE', '%' . $query . '%')
-                        ->orWhere('barcode', 'LIKE', '%' . $query . '%');
-                });
+            // Fallback: search by name, barcode, or company
+            $productsQuery = Product::where('status', 1);
 
-            if ($branchProductIds !== null) {
-                $productsQuery->whereIn('id', $branchProductIds);
+            if ($companyFilter !== '') {
+                $productsQuery->where('company', $companyFilter);
+            }
+
+            if ($query !== '') {
+                $productsQuery->where(function ($q) use ($query) {
+                    $q->where('name', 'LIKE', '%' . $query . '%')
+                        ->orWhere('barcode', 'LIKE', '%' . $query . '%')
+                        ->orWhere('company', 'LIKE', '%' . $query . '%');
+                });
+            }
+
+            if ($targetBranchId) {
+                $productsQuery->whereExists(function ($q) use ($targetBranchId) {
+                    $q->select(DB::raw(1))
+                        ->from('branch_products')
+                        ->whereColumn('branch_products.product_id', 'products.id')
+                        ->where('branch_products.branch_id', $targetBranchId);
+                });
             }
 
             if (env('APP_IMEI') != 'yes') {
@@ -1246,7 +1273,7 @@ class PurchaseController extends Controller
                 });
             }
 
-            $products = $productsQuery->limit(10)->get();
+            $products = $productsQuery->orderBy('name', 'asc')->limit(15)->get();
         }
 
         return response()->json($products);
