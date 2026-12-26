@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use App\Services\DocumentNumberService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -522,31 +523,10 @@ class InvoiceController extends Controller
             // dd($request->all());
             $this->validateImeiSelections($request);
 
-            // Mutex lock for race-condition-safe invoice number generation
-            $numLock = Cache::lock('invoice_number_generator_lock', 10);
-            try {
-                $numLock->block(5);
-                $last_invoice = Invoice::where('invoice_no', 'LIKE', 'INV-%')
-                    ->orderBy('id', 'desc')
-                    ->select('invoice_no')
-                    ->first();
-
-                if ($last_invoice == null) {
-                    $nextNumber = 1;
-                } else {
-                    $digits = preg_replace('/\D/', '', $last_invoice->invoice_no);
-                    $nextNumber = ((int) $digits) + 1;
-                }
-
-                $invoice_no = "INV-" . str_pad($nextNumber, 7, '0', STR_PAD_LEFT);
-
-                while (Invoice::where('invoice_no', $invoice_no)->exists()) {
-                    $nextNumber++;
-                    $invoice_no = "INV-" . str_pad($nextNumber, 7, '0', STR_PAD_LEFT);
-                }
-            } finally {
-                optional($numLock)->release();
-            }
+            // Initial invoice number preview (re-verified/generated atomically inside DB lock on save)
+            $invoice_no = DocumentNumberService::withLock('invoice_no_lock', function () {
+                return DocumentNumberService::nextInvoiceNo();
+            });
 
         $invoice = new Invoice();
         $invoice->date = $request->date;
@@ -848,8 +828,9 @@ class InvoiceController extends Controller
             }
         }
 
-        // Database duplicate guard: Check if an identical invoice was saved within the last 6 seconds
+        // Database duplicate guard: Check if the same user saved an identical invoice within the last 6 seconds
         $recentDuplicate = Invoice::where('branch_id', $targetBranchId)
+            ->where('created_by', auth()->id())
             ->where('customer_id', $request->customer_id)
             ->where('total_amount', (float)($request->payable_amount ?? $request->total_amount))
             ->where('created_at', '>=', now()->subSeconds(6))
@@ -867,8 +848,11 @@ class InvoiceController extends Controller
             }
         }
 
-        DB::transaction(function () use ($request, $invoice) {
-            if ($invoice->save()) {
+        DocumentNumberService::withLock('invoice_no_lock', function () use ($request, $invoice, $isCourierOrder) {
+            DB::transaction(function () use ($request, $invoice, $isCourierOrder) {
+                // Atomically assign unique invoice_no while holding DB lock until transaction commits
+                $invoice->invoice_no = DocumentNumberService::nextInvoiceNo($isCourierOrder ? $invoice->invoice_no : null);
+                if ($invoice->save()) {
                 if ($invoice->quotation_id) {
                     $quotation = \App\Models\Quotation::find($invoice->quotation_id);
                     if ($quotation) {
@@ -1035,6 +1019,7 @@ class InvoiceController extends Controller
                     }
                 }
             }
+        });
         });
         // invoiceSMS($request->customer_id, $invoice->id);
         $invoice->load('customer', 'invoiceItems.product');

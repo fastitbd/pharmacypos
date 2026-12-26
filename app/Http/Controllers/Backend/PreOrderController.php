@@ -346,56 +346,46 @@ class PreOrderController extends Controller
             }
         }
 
-        DB::beginTransaction();
         try {
-            // Generate Invoice No
-            $lastInvoice = Invoice::where('invoice_no', 'LIKE', 'INV-%')->orderBy('id', 'desc')->first();
-            if (!$lastInvoice) {
-                $nextNumber = 1;
-            } else {
-                $digits = preg_replace('/\D/', '', $lastInvoice->invoice_no);
-                $nextNumber = ((int) $digits) + 1;
-            }
+            $invoiceNo = \App\Services\DocumentNumberService::withLock('invoice_no_lock', function () use ($preOrder) {
+                return DB::transaction(function () use ($preOrder) {
+                    // Generate atomically unique Invoice No
+                    $invoiceNo = \App\Services\DocumentNumberService::nextInvoiceNo();
 
-            $invoiceNo = "INV-" . str_pad($nextNumber, 7, '0', STR_PAD_LEFT);
-            while (Invoice::where('invoice_no', $invoiceNo)->exists()) {
-                $nextNumber++;
-                $invoiceNo = "INV-" . str_pad($nextNumber, 7, '0', STR_PAD_LEFT);
-            }
+                    $invoice = new Invoice();
+                    $invoice->date = date('Y-m-d');
+                    $invoice->unique_id = uniqid();
+                    $invoice->invoice_no = $invoiceNo;
+                    $invoice->customer_id = $preOrder->customer_id;
+                    $invoice->estimated_amount = $preOrder->total_amount;
+                    $invoice->total_amount = $preOrder->total_amount;
+                    $invoice->branch_id = $preOrder->branch_id;
+                    $invoice->created_by = auth()->user()->id;
+                    $invoice->sale_type = 'Online';
+                    $invoice->note = "Converted from Pre-Order #" . $preOrder->pre_order_no . ($preOrder->note ? (" | " . $preOrder->note) : "");
+                    $invoice->save();
 
-            $invoice = new Invoice();
-            $invoice->date = date('Y-m-d');
-            $invoice->unique_id = uniqid();
-            $invoice->invoice_no = $invoiceNo;
-            $invoice->customer_id = $preOrder->customer_id;
-            $invoice->estimated_amount = $preOrder->total_amount;
-            $invoice->total_amount = $preOrder->total_amount;
-            $invoice->branch_id = $preOrder->branch_id;
-            $invoice->created_by = auth()->user()->id;
-            $invoice->sale_type = 'Online';
-            $invoice->note = "Converted from Pre-Order #" . $preOrder->pre_order_no . ($preOrder->note ? (" | " . $preOrder->note) : "");
-            $invoice->save();
+                    foreach ($preOrder->items as $item) {
+                        InvoiceItem::create([
+                            'invoice_id' => $invoice->id,
+                            'product_id' => $item->product_id,
+                            'quantity'   => $item->quantity,
+                            'unit_price' => $item->unit_price,
+                            'subtotal'   => $item->subtotal,
+                        ]);
+                    }
 
-            foreach ($preOrder->items as $item) {
-                InvoiceItem::create([
-                    'invoice_id' => $invoice->id,
-                    'product_id' => $item->product_id,
-                    'quantity'   => $item->quantity,
-                    'unit_price' => $item->unit_price,
-                    'subtotal'   => $item->subtotal,
-                ]);
-            }
+                    $preOrder->status = 'converted';
+                    $preOrder->save();
 
-            $preOrder->status = 'converted';
-            $preOrder->save();
-
-            DB::commit();
+                    return $invoiceNo;
+                });
+            });
 
             session()->flash('success', __("Pre-Order :pre_no converted to Sale Invoice :inv_no successfully! Stock deducted.", ['pre_no' => $preOrder->pre_order_no, 'inv_no' => $invoiceNo]));
             return redirect()->route('invoice.index');
 
         } catch (\Exception $e) {
-            DB::rollBack();
             session()->flash('error', __('Conversion failed: ') . $e->getMessage());
             return redirect()->back();
         }

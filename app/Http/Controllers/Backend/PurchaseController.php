@@ -22,6 +22,7 @@ use App\Models\BankTransaction;
 use App\Models\ProductVariation;
 use Faker\Provider\ar_EG\Payment;
 use Illuminate\Support\Facades\DB;
+use App\Services\DocumentNumberService;
 use App\Http\Controllers\Controller;
 
 class PurchaseController extends Controller
@@ -112,25 +113,7 @@ class PurchaseController extends Controller
 
     public function getPurchaseNo(Request $request)
     {
-        $lastPurchase = Purchase::where('is_transfer', 0)
-            ->where('purchase_no', 'LIKE', 'PUR%')
-            ->orderBy('id', 'desc')
-            ->first();
-
-        if ($lastPurchase && !empty($lastPurchase->purchase_no)) {
-            $digits = preg_replace('/\D/', '', $lastPurchase->purchase_no);
-            $nextNumber = ((int) $digits) + 1;
-        } else {
-            $nextNumber = 1;
-        }
-
-        $newNumber = 'PUR' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-        while (Purchase::where('purchase_no', $newNumber)->exists()) {
-            $nextNumber++;
-            $newNumber = 'PUR' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-        }
-
-        return response()->json(['purchase_no' => $newNumber]);
+        return response()->json(['purchase_no' => DocumentNumberService::nextPurchaseNo()]);
     }
 
     public function create()
@@ -241,32 +224,9 @@ class PurchaseController extends Controller
             }
         }
 
-        $requested_purchase_no = trim($request->purchase_no ?? '');
-        if (!empty($requested_purchase_no) && !Purchase::where('purchase_no', $requested_purchase_no)->exists()) {
-            $purchase_no = $requested_purchase_no;
-        } else {
-            $lastPurchase = Purchase::where('is_transfer', 0)
-                ->where('purchase_no', 'LIKE', 'PUR%')
-                ->orderBy('id', 'desc')
-                ->first();
-
-            if ($lastPurchase && !empty($lastPurchase->purchase_no)) {
-                $digits = preg_replace('/\D/', '', $lastPurchase->purchase_no);
-                $nextNumber = ((int) $digits) + 1;
-            } else {
-                $nextNumber = 1;
-            }
-
-            $purchase_no = 'PUR' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-            while (Purchase::where('purchase_no', $purchase_no)->exists()) {
-                $nextNumber++;
-                $purchase_no = 'PUR' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-            }
-        }
-
         $purchase = new Purchase();
         $purchase->date = $request->date;
-        $purchase->purchase_no = $purchase_no;
+        $purchase->purchase_no = '';
         $purchase->supplier_id = $supplierId;
         $purchase->estimated_amount = $true_estimated_amount;
         $purchase->discount = $request->discount ?? 0;
@@ -311,8 +271,10 @@ class PurchaseController extends Controller
             }
         }
 
-        DB::transaction(function () use ($request, $purchase) {
-            if ($purchase->save()) {
+        DocumentNumberService::withLock('purchase_no_lock', function () use ($request, $purchase) {
+            DB::transaction(function () use ($request, $purchase) {
+                $purchase->purchase_no = DocumentNumberService::nextPurchaseNo($request->purchase_no);
+                if ($purchase->save()) {
                 // Save product_id and category_id in purchase_items table
                 foreach ($request->new_product as $key => $product_id) {
                     $mainQty = (float)($request->new_main_qty[$key] ?? 0);
@@ -424,6 +386,7 @@ class PurchaseController extends Controller
 
                 $this->createPurchaseInv($request, $id, $type);
             }
+        });
         });
 
         $purchase->load('supplier', 'purchaseItems.product');

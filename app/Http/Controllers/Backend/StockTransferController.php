@@ -305,18 +305,18 @@ class StockTransferController extends Controller
 
     public function transferReceive(Request $request, $id)
     {
-        DB::transaction(function () use ($id) {
-            $transfer = Transfer::where('id', $id)->first();
-            if ($transfer->status == 1) return; // Prevent double receive
-            
-            $transfer->update([
-                'transfer_receive_by' => auth()->user()->id,
-                'status' => 1,
-            ]);
+        \App\Services\DocumentNumberService::withLock('purchase_no_lock', function () use ($id) {
+            DB::transaction(function () use ($id) {
+                $transfer = Transfer::where('id', $id)->first();
+                if ($transfer->status == 1) return; // Prevent double receive
+                
+                $transfer->update([
+                    'transfer_receive_by' => auth()->user()->id,
+                    'status' => 1,
+                ]);
 
-            // Create purchase for to-branch
-            $purchase_no = Purchase::where('is_transfer', 1)->orderBy('id', 'desc')->value('purchase_no');
-            $purchase_no = $purchase_no ? 'TR-' . str_pad((int) filter_var($purchase_no, FILTER_SANITIZE_NUMBER_INT) + 1, 3, '0', STR_PAD_LEFT) : 'TR-001';
+                // Create purchase for to-branch (atomically unique)
+                $purchase_no = \App\Services\DocumentNumberService::nextTransferPurchaseNo();
 
             $purchase = new Purchase();
             $purchase->date = $transfer->date;
@@ -386,6 +386,7 @@ class StockTransferController extends Controller
             $transaction->credit = $transfer->total_amount;
             $transaction->created_by = auth()->user()->id;
             $transaction->save();
+            });
         });
 
         $transfer = Transfer::where('id', $id)->first();

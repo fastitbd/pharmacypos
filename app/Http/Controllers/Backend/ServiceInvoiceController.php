@@ -104,20 +104,10 @@ class ServiceInvoiceController extends Controller
 
         $branchId = auth()->user()->branch_id == 1 ? $request->branch_id : auth()->user()->branch_id;
 
-        $last_invoice = ServiceInvoice::where('branch_id', $branchId)
-            ->orderBy('id', 'desc')
-            ->first();
-
-        if ($last_invoice == null) {
-            $invoice_no = "SINV-0000001";
-        } else {
-            $numberPart = (int) substr($last_invoice->invoice_no, strlen("SINV-"));
-            $newNumber = str_pad($numberPart + 1, 7, '0', STR_PAD_LEFT);
-            $invoice_no = "SINV-" . $newNumber;
-        }
-
-        DB::transaction(function () use ($request, $invoice_no, $branchId) {
-            $invoice = ServiceInvoice::create([
+        \App\Services\DocumentNumberService::withLock('service_invoice_no_lock', function () use ($request, $branchId) {
+            DB::transaction(function () use ($request, $branchId) {
+                $invoice_no = \App\Services\DocumentNumberService::nextServiceInvoiceNo($branchId);
+                $invoice = ServiceInvoice::create([
                 'branch_id' => $branchId,
                 'customer_id' => $request->customer_id,
                 'service_receive_id' => $request->service_receive_id,
@@ -158,6 +148,7 @@ class ServiceInvoiceController extends Controller
                 'credit' => $request->paid_amount, // For simplicity, we treat it as immediate credit if paid
                 'created_by' => auth()->id(),
             ]);
+            });
         });
 
         session()->flash('success', __('Service Invoice Created Successfully'));
