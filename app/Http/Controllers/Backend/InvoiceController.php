@@ -46,14 +46,27 @@ class InvoiceController extends Controller
         $data['product_id'] = $request->product_id;
         $sdate = Carbon::createFromDate($request->startDate)->toDateString();
         $edate = Carbon::createFromDate($request->endDate)->toDateString();
-        $data['bankAccount'] = BankAccount::Where('status', 1)->orderBy('id', 'asc')->get();
-        $data['allCategory'] = Category::orderBy('name', 'asc')->get();
-        $data['allSubCategory'] = $request->category_id ? SubCategory::where('category_id', $request->category_id)->orderBy('name', 'asc')->get() : SubCategory::orderBy('name', 'asc')->get();
+        $data['bankAccount'] = BankAccount::where('status', 1)->orderBy('bank_name', 'asc')->get();
+        $data['allCategory'] = Category::orderBy('name', 'asc')->get(['id', 'name']);
+        $data['allSubCategory'] = env('APP_SUB_CATEGORY') == 'yes'
+            ? ($request->category_id ? SubCategory::where('category_id', $request->category_id)->orderBy('name', 'asc')->get(['id', 'name']) : SubCategory::orderBy('name', 'asc')->get(['id', 'name']))
+            : collect();
 
         $userBranchId = auth()->user()->branch_id ?? null;
         $filterBranchId = session('branch_filter_id', null);
 
-        $query = Invoice::with('customer', 'user', 'invoiceItems.product');
+        $query = Invoice::with([
+            'customer',
+            'user',
+            'updatedBy',
+            'branch',
+            'platform',
+            'returnTbl',
+            'bankTransactions',
+            'invoiceItems.product.unit.related_unit',
+            'invoiceItems.product_variation.size',
+            'invoiceItems.product_variation.color',
+        ]);
         $custQuery = Customer::orderByRaw("CASE WHEN id = 1 THEN 0 ELSE 1 END")->orderBy('name', 'asc');
         if (!($userBranchId == 1 && !$filterBranchId)) {
             $custActiveBranchId = ($userBranchId == 1 && $filterBranchId) ? $filterBranchId : $userBranchId;
@@ -147,16 +160,9 @@ class InvoiceController extends Controller
             });
         }
 
-        $invoices = $query->orderBy('created_at', 'desc')->get();
-        $filtered = Invoice::filterByFakeSale($invoices);
-
-        $currentPage = \Illuminate\Pagination\Paginator::resolveCurrentPage() ?: 1;
+        $authUser = auth()->user();
         $perPage = 20;
-        $currentPageItems = $filtered->slice(($currentPage - 1) * $perPage, $perPage)->all();
-        $data['invoices'] = new \Illuminate\Pagination\LengthAwarePaginator($currentPageItems, count($filtered), $perPage);
-        $data['invoices']->setPath($request->url());
-
-        $data['invoices']->appends([
+        $appendParams = [
             'startDate' => $request->startDate,
             'endDate' => $request->endDate,
             'customer_id' => $request->customer_id,
@@ -166,12 +172,45 @@ class InvoiceController extends Controller
             'category_id' => $request->category_id,
             'sub_category_id' => $request->sub_category_id,
             'imei' => $request->imei,
-            'invoice_no' => $request->invoice_no,
             'product_id' => $request->product_id,
-        ]);
-        $invoicessss = Invoice::orderBy('created_at', 'desc')->get();  // Get all invoices
-        $latestInvoice = $invoicessss->first();
+        ];
 
+        if (!$authUser || (float) ($authUser->fake_sale_percentage ?? 0) <= 0) {
+            $data['invoices'] = $query->orderBy('created_at', 'desc')->paginate($perPage)->appends($appendParams);
+        } else {
+            $invoices = $query->orderBy('created_at', 'desc')->get();
+            $filtered = Invoice::filterByFakeSale($invoices);
+
+            $currentPage = \Illuminate\Pagination\Paginator::resolveCurrentPage() ?: 1;
+            $currentPageItems = $filtered->slice(($currentPage - 1) * $perPage, $perPage)->all();
+            $data['invoices'] = new \Illuminate\Pagination\LengthAwarePaginator($currentPageItems, count($filtered), $perPage);
+            $data['invoices']->setPath($request->url());
+            $data['invoices']->appends($appendParams);
+        }
+
+        // Batch-load latest supplier name per product on the current page (prevents N+1 inside Details Modal)
+        $pageItemProductIds = collect($data['invoices']->items())
+            ->flatMap(fn($inv) => $inv->invoiceItems->pluck('product_id'))
+            ->filter()->unique()->values()->all();
+
+        $productSupplierMap = [];
+        if (!empty($pageItemProductIds)) {
+            $rows = DB::table('purchase_items as pi')
+                ->join('purchases as p', 'p.id', '=', 'pi.purchase_id')
+                ->join('suppliers as s', 's.id', '=', 'p.supplier_id')
+                ->whereIn('pi.product_id', $pageItemProductIds)
+                ->orderBy('pi.id', 'desc')
+                ->select('pi.product_id', 's.name as supplier_name')
+                ->get();
+            foreach ($rows as $row) {
+                if (!isset($productSupplierMap[$row->product_id])) {
+                    $productSupplierMap[$row->product_id] = $row->supplier_name;
+                }
+            }
+        }
+        $data['productSupplierMap'] = $productSupplierMap;
+
+        $latestInvoice = Invoice::orderBy('created_at', 'desc')->first();
 
         return view('backend.pages.invoice.index', $data, compact('latestInvoice'));
     }

@@ -43,7 +43,9 @@ class ReportController extends Controller
         $data['category_id'] = $request->category_id;
         $data['sub_category_id'] = $request->sub_category_id;
         $data['brand_id'] = $request->brand_id;
-        $data['subCategories'] = $request->category_id ? SubCategory::where('category_id', $request->category_id)->orderBy('name', 'asc')->get() : SubCategory::orderBy('name', 'asc')->get();
+        $data['subCategories'] = env('APP_SUB_CATEGORY') == 'yes'
+            ? ($request->category_id ? SubCategory::where('category_id', $request->category_id)->orderBy('name', 'asc')->get(['id', 'name']) : SubCategory::orderBy('name', 'asc')->get(['id', 'name']))
+            : collect();
 
         $userBranchId = auth()->user()->branch_id;
         $filterBranchId = session('branch_filter_id', null);
@@ -51,7 +53,15 @@ class ReportController extends Controller
 
         $data['selectedProduct'] = $request->filled('product_id') ? Product::find($request->product_id) : null;
 
-        $query = Product::with(['unit.related_unit', 'subCategory', 'racks'])->where('is_service', 0);
+        $eagerLoads = ['unit.related_unit', 'category', 'subCategory'];
+        if (is_rack_enabled()) {
+            $eagerLoads[] = 'racks';
+        }
+        if (env('APP_SC') == 'yes') {
+            $eagerLoads[] = 'product_variations.size';
+            $eagerLoads[] = 'product_variations.color';
+        }
+        $query = Product::with($eagerLoads)->where('is_service', 0);
 
         if ($targetBranchId) {
             $query->whereExists(function ($q) use ($targetBranchId) {
@@ -75,16 +85,18 @@ class ReportController extends Controller
                     ->where('branch_brands.branch_id', $targetBranchId);
             })->orderBy('name', 'asc')->get(['id', 'name']);
 
-            $data['racks'] = Rack::whereExists(function ($q) use ($targetBranchId) {
-                $q->select(DB::raw(1))
-                    ->from('branch_racks')
-                    ->whereColumn('branch_racks.rack_id', 'racks.id')
-                    ->where('branch_racks.branch_id', $targetBranchId);
-            })->orderBy('name', 'asc')->get(['id', 'name']);
+            $data['racks'] = is_rack_enabled()
+                ? Rack::whereExists(function ($q) use ($targetBranchId) {
+                    $q->select(DB::raw(1))
+                        ->from('branch_racks')
+                        ->whereColumn('branch_racks.rack_id', 'racks.id')
+                        ->where('branch_racks.branch_id', $targetBranchId);
+                })->orderBy('name', 'asc')->get(['id', 'name'])
+                : collect();
         } else {
             $data['categories'] = Category::orderBy('name', 'asc')->get(['id', 'name']);
             $data['brands'] = Brand::orderBy('name', 'asc')->get(['id', 'name']);
-            $data['racks'] = Rack::orderBy('name', 'asc')->get(['id', 'name']);
+            $data['racks'] = is_rack_enabled() ? Rack::orderBy('name', 'asc')->get(['id', 'name']) : collect();
         }
 
         if ($request->product_id != null) {
@@ -208,22 +220,22 @@ class ReportController extends Controller
         }
         $grand_damage = (float) $damageQ->sum('main_qty');
 
-        // 6. Grand Adjust In & Adjust Out
-        $adjInQ = DB::table('adjust_stock_items')->where('stock_status', 1);
-        $adjOutQ = DB::table('adjust_stock_items')->where('stock_status', 0);
+        // 6. Grand Adjust In & Adjust Out (single query)
+        $adjQ = DB::table('adjust_stock_items');
         if ($targetBranchId) {
-            $adjInQ->where('branch_id', $targetBranchId);
-            $adjOutQ->where('branch_id', $targetBranchId);
+            $adjQ->where('branch_id', $targetBranchId);
         }
         if ($request->filled('product_id')) {
-            $adjInQ->where('product_id', $request->product_id);
-            $adjOutQ->where('product_id', $request->product_id);
+            $adjQ->where('product_id', $request->product_id);
         } elseif ($hasFilters) {
-            $adjInQ->whereIn('product_id', $filteredProductIds);
-            $adjOutQ->whereIn('product_id', $filteredProductIds);
+            $adjQ->whereIn('product_id', $filteredProductIds);
         }
-        $grand_adjust_in_total = (float) $adjInQ->sum('main_qty');
-        $grand_adjust_out_total = (float) $adjOutQ->sum('main_qty');
+        $adjTotals = $adjQ->selectRaw('
+            COALESCE(SUM(CASE WHEN stock_status = 1 THEN main_qty ELSE 0 END), 0) as adj_in,
+            COALESCE(SUM(CASE WHEN stock_status = 0 THEN main_qty ELSE 0 END), 0) as adj_out
+        ')->first();
+        $grand_adjust_in_total = (float) ($adjTotals->adj_in ?? 0);
+        $grand_adjust_out_total = (float) ($adjTotals->adj_out ?? 0);
 
         // 7. Grand Stock Qty, Grand Purchase Value, Grand MRP Value
         $stockQ = DB::table('purchase_items as pi')
@@ -246,6 +258,157 @@ class ReportController extends Controller
         $grand_stock_qty = (float) ($stockTotals->total_stock_qty ?? 0);
         $grand_purchase_value = (float) ($stockTotals->total_purchase_val ?? 0);
         $grand_mrp_value = (float) ($stockTotals->total_mrp_val ?? 0);
+
+        // Precompute per-row stock stats in batch queries (eliminates ~280 N+1 queries on 20 rows)
+        $rowStats = [];
+        $pageProductIds = $data['products']->pluck('id')->all();
+        $authUser = auth()->user();
+        $noFakeSale = !$authUser || (float) ($authUser->fake_sale_percentage ?? 0) <= 0;
+
+        if (!empty($pageProductIds) && $noFakeSale) {
+            $formatQty = function ($product, float $mainSum, float $subSum): string {
+                $unit = $product->unit;
+                if (!$unit || $unit->related_unit === null) {
+                    return $mainSum . ' ' . ($unit->name ?? '');
+                }
+                $factor = (float) ($unit->related_value ?: 1);
+                if ($factor <= 0) $factor = 1;
+                $total = ($mainSum * $factor) + $subSum;
+                $check = $total / $factor;
+                if (floor($check) == $check) {
+                    return ((int) $check) . ' ' . $unit->name . ' 0 ' . $unit->related_unit->name;
+                }
+                $mainVal = floor($check);
+                $subVal = $total - ($mainVal * $factor);
+                return $mainVal . ' ' . $unit->name . ' ' . $subVal . ' ' . $unit->related_unit->name;
+            };
+
+            $formatStock = function ($product, float $stockVal): string {
+                $unit = $product->unit;
+                if (!$unit || $unit->related_unit === null) {
+                    return $stockVal . ' ' . ($unit->name ?? 'pcs');
+                }
+                $factor = (float) ($unit->related_value ?: 1);
+                if ($factor <= 0) $factor = 1;
+                $mainVal = floor($stockVal / $factor);
+                $subVal = fmod($stockVal, $factor);
+                if ($subVal == 0) {
+                    return $mainVal . ' ' . $unit->name;
+                }
+                return $mainVal . ' ' . $unit->name . ' ' . $subVal . ' ' . $unit->related_unit->name;
+            };
+
+            // Batch 1: Purchase items (non-transfer purchased qty, remaining stock_qty, expire_date check)
+            $pRows = DB::table('purchase_items as pi')
+                ->leftJoin('purchases as p', 'p.id', '=', 'pi.purchase_id')
+                ->whereIn('pi.product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('pi.branch_id', $targetBranchId))
+                ->groupBy('pi.product_id')
+                ->selectRaw('
+                    pi.product_id,
+                    COALESCE(SUM(CASE WHEN p.id IS NOT NULL AND (p.is_transfer IS NULL OR p.is_transfer = 0) THEN pi.main_qty ELSE 0 END), 0) as pur_main,
+                    COALESCE(SUM(CASE WHEN p.id IS NOT NULL AND (p.is_transfer IS NULL OR p.is_transfer = 0) THEN pi.sub_qty ELSE 0 END), 0) as pur_sub,
+                    COALESCE(SUM(pi.stock_qty), 0) as stock_sum,
+                    COALESCE(SUM(CASE WHEN pi.product_variation_id IS NULL THEN pi.stock_qty ELSE 0 END), 0) as non_var_stock,
+                    MAX(CASE WHEN pi.expire_date IS NOT NULL THEN 1 ELSE 0 END) as has_expire
+                ')
+                ->get()->keyBy('product_id');
+
+            // Batch 2: Invoice items
+            $iRows = DB::table('invoice_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(actual_main), 0) as main_sum, COALESCE(SUM(actual_sub), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 3: Transfer out
+            $tOutRows = DB::table('transfer_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('from_branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 4: Transfer in (received)
+            $tInRows = DB::table('transfer_items')
+                ->where('status', 1)
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('to_branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 5: Sale returns
+            $rSaleRows = DB::table('return_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 6: Purchase returns
+            $rPurRows = DB::table('return_purchase_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 7: Damages
+            $dmgRows = DB::table('damage_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('product_id, COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')
+                ->get()->keyBy('product_id');
+
+            // Batch 8: Adjustments (in & out together)
+            $adjRows = DB::table('adjust_stock_items')
+                ->whereIn('product_id', $pageProductIds)
+                ->when($targetBranchId, fn($q) => $q->where('branch_id', $targetBranchId))
+                ->groupBy('product_id')
+                ->selectRaw('
+                    product_id,
+                    COALESCE(SUM(CASE WHEN stock_status = 1 THEN main_qty ELSE 0 END), 0) as in_main,
+                    COALESCE(SUM(CASE WHEN stock_status = 1 THEN sub_qty ELSE 0 END), 0) as in_sub,
+                    COALESCE(SUM(CASE WHEN stock_status = 0 THEN main_qty ELSE 0 END), 0) as out_main,
+                    COALESCE(SUM(CASE WHEN stock_status = 0 THEN sub_qty ELSE 0 END), 0) as out_sub
+                ')
+                ->get()->keyBy('product_id');
+
+            foreach ($data['products'] as $prod) {
+                $pid = $prod->id;
+                $pRow = $pRows->get($pid);
+                $iRow = $iRows->get($pid);
+                $toRow = $tOutRows->get($pid);
+                $tiRow = $tInRows->get($pid);
+                $rsRow = $rSaleRows->get($pid);
+                $rpRow = $rPurRows->get($pid);
+                $dRow = $dmgRows->get($pid);
+                $aRow = $adjRows->get($pid);
+
+                $stockSum = (float) ($pRow->stock_sum ?? 0);
+
+                $rowStats[$pid] = [
+                    'purchased_qty' => $formatQty($prod, (float) ($pRow->pur_main ?? 0), (float) ($pRow->pur_sub ?? 0)),
+                    'invoiced_qty' => $formatQty($prod, (float) ($iRow->main_sum ?? 0), (float) ($iRow->sub_sum ?? 0)),
+                    'stock_qty' => $formatStock($prod, $stockSum),
+                    'fake_stock_val' => $stockSum,
+                    'non_var_stock' => (float) ($pRow->non_var_stock ?? 0),
+                    'has_expire' => !empty($pRow->has_expire),
+                    'stock_transfer_qty' => $formatQty($prod, (float) ($toRow->main_sum ?? 0), (float) ($toRow->sub_sum ?? 0)),
+                    'stock_receive_qty' => $formatQty($prod, (float) ($tiRow->main_sum ?? 0), (float) ($tiRow->sub_sum ?? 0)),
+                    'returned_qty' => $formatQty($prod, (float) ($rsRow->main_sum ?? 0), (float) ($rsRow->sub_sum ?? 0)),
+                    'return_pur_qty' => $formatQty($prod, (float) ($rpRow->main_sum ?? 0), (float) ($rpRow->sub_sum ?? 0)),
+                    'damaged_qty' => $formatQty($prod, (float) ($dRow->main_sum ?? 0), (float) ($dRow->sub_sum ?? 0)),
+                    'adjust_in' => $formatQty($prod, (float) ($aRow->in_main ?? 0), (float) ($aRow->in_sub ?? 0)),
+                    'adjust_out' => $formatQty($prod, (float) ($aRow->out_main ?? 0), (float) ($aRow->out_sub ?? 0)),
+                ];
+            }
+        }
+
+        $data['rowStats'] = $rowStats;
 
         return view('backend.pages.report.sc_stock', $data, compact(
             'grand_purchase',

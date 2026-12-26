@@ -320,17 +320,17 @@
                                 @endphp
                                 @forelse($products as $data)
                                     @php
-                                        $purchased_qty = purchased_qty($data);
-                                        $invoiced_qty = invoiced_qty($data);
-                                        $stock_qty = product_stock($data);
-                                        $stock_transfer_qty = stock_transfer_qty($data);
-                                        $stock_receive_qty = stock_receive_qty($data);
-                                        $returned_qty = returned_qty($data);
-                                        $damaged_qty = damaged_qty($data);
-                                        $adjust_in = adjust_in($data);
-                                        $adjust_out = adjust_out($data);
-                                        $return_pur_qty = return_pur_qty($data);
-                                        // dd($stock_qty);
+                                        $stat = $rowStats[$data->id] ?? null;
+                                        $purchased_qty = $stat ? $stat['purchased_qty'] : purchased_qty($data);
+                                        $invoiced_qty = $stat ? $stat['invoiced_qty'] : invoiced_qty($data);
+                                        $stock_qty = $stat ? $stat['stock_qty'] : product_stock($data);
+                                        $stock_transfer_qty = $stat ? $stat['stock_transfer_qty'] : stock_transfer_qty($data);
+                                        $stock_receive_qty = $stat ? $stat['stock_receive_qty'] : stock_receive_qty($data);
+                                        $returned_qty = $stat ? $stat['returned_qty'] : returned_qty($data);
+                                        $damaged_qty = $stat ? $stat['damaged_qty'] : damaged_qty($data);
+                                        $adjust_in = $stat ? $stat['adjust_in'] : adjust_in($data);
+                                        $adjust_out = $stat ? $stat['adjust_out'] : adjust_out($data);
+                                        $return_pur_qty = $stat ? $stat['return_pur_qty'] : return_pur_qty($data);
 
                                         $row_purchase += (float) $purchased_qty;
                                         $row_sale     += (float) $invoiced_qty;
@@ -342,13 +342,15 @@
                                         
                                         $row_factor = ($data->unit && $data->unit->related_value) ? (float)$data->unit->related_value : 1;
                                         if ($row_factor <= 0) $row_factor = 1;
-                                        $row_stock_qty += (product_fake_stock_val($data) / $row_factor);
+                                        $rowFakeStock = $stat ? $stat['fake_stock_val'] : product_fake_stock_val($data);
+                                        $row_stock_qty += ($rowFakeStock / $row_factor);
+                                        $hasExpireBatch = $stat ? $stat['has_expire'] : ($data->purchaseItems && $data->purchaseItems->whereNotNull('expire_date')->count() > 0);
                                     @endphp
                                     <tr>
                                         <td class="table_data_style_left">{{ $loop->index + 1 }}</td>
                                         <td>
                                             {{ $data->name }} - {{ $data->barcode }}
-                                            @if ($data->has_expire_date == 1 || $data->product_type == 'medicine' || ($data->purchaseItems && $data->purchaseItems->whereNotNull('expire_date')->count() > 0))
+                                            @if ($data->has_expire_date == 1 || $data->product_type == 'medicine' || $hasExpireBatch)
                                                 <button type="button" class="btn btn-sm btn-outline-info ml-1 btn-expire-details" 
                                                     data-product-id="{{ $data->id }}" 
                                                     data-product-name="{{ $data->name }}" 
@@ -692,11 +694,7 @@
                                                         $var_total += variation_stock($variation->id, $activeBranchId);
                                                     }
 
-                                                    $nonVarQuery = \App\Models\PurchaseItem::where('product_id', $data->id)->whereNull('product_variation_id');
-                                                    if ($activeBranchId) {
-                                                        $nonVarQuery->where('branch_id', $activeBranchId);
-                                                    }
-                                                    $nonVarStock = (float) $nonVarQuery->sum('stock_qty');
+                                                    $nonVarStock = $stat ? $stat['non_var_stock'] : (float) \App\Models\PurchaseItem::where('product_id', $data->id)->whereNull('product_variation_id')->when($activeBranchId, fn($q) => $q->where('branch_id', $activeBranchId))->sum('stock_qty');
                                                     $totalAvailableStock = $var_total + $nonVarStock;
                                                 @endphp
                                                 {{ $totalAvailableStock }} {{ $data->unit->name ?? __('Pics') }}

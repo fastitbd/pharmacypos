@@ -19,6 +19,7 @@
             @php
                 $supportNumber = (env('APP_MODE') == 'demo') ? '01784-159071' : '01901-166585';
                 $waNumber = '88' . str_replace('-', '', $supportNumber);
+                $headerBranches = can_switch_branch() ? App\Models\Branch::all() : collect();
             @endphp
             
             <!-- Tools Center -->
@@ -106,7 +107,7 @@
                              <form method="POST" action="{{ route('switch.branch') }}" class="m-0">
                                 @csrf
                                 <select name="branch_id" onchange="this.form.submit()" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-lg py-2 px-3 text-[11px] font-bold text-slate-700 dark:text-slate-300 focus:outline-none">
-                                    @foreach (App\Models\Branch::all() as $branch)
+                                    @foreach ($headerBranches as $branch)
                                         <option value="{{ $branch->id }}" {{ session('branch_filter_id') == $branch->id ? 'selected' : '' }}>{{ $branch->name }}</option>
                                     @endforeach
                                 </select>
@@ -132,7 +133,7 @@
                     <div class="flex items-center gap-2 px-4 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl hover:border-blue-400 transition-all cursor-pointer shadow-sm">
                         <i class="fa-solid fa-code-branch text-blue-500 text-xs"></i>
                         <select name="branch_id" onchange="this.form.submit()" class="bg-transparent border-none text-[12px] font-black text-slate-700 dark:text-slate-300 focus:outline-none appearance-none cursor-pointer pr-1">
-                            @foreach (App\Models\Branch::all() as $branch)
+                            @foreach ($headerBranches as $branch)
                                 <option value="{{ $branch->id }}" {{ session('branch_filter_id') == $branch->id ? 'selected' : '' }}>{{ $branch->name }}</option>
                             @endforeach
                         </select>

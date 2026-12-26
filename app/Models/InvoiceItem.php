@@ -99,6 +99,10 @@ class InvoiceItem extends Model
 
     public static function getFakeSum($query, $column = 'inv_subtotal')
     {
+        $user = auth()->user();
+        if ($query instanceof \Illuminate\Database\Eloquent\Builder && (!$user || (float) ($user->fake_sale_percentage ?? 0) <= 0)) {
+            return (float) $query->sum($column);
+        }
         $items = $query->with('invoice')->get();
         return self::filterByFakeSale($items)->sum($column);
     }

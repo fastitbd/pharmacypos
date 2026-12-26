@@ -123,31 +123,9 @@
                             <tbody>
                                 @forelse($products as $data)
                                     @php
-                                        $count_inv = App\Models\InvoiceItem::where('product_id', $data->id)->count();
-                                        $count_pur = App\Models\PurchaseItem::where('product_id', $data->id)->count();
-
-                                        $userBranchId = auth()->user()->branch_id;
-                                        $filterBranchId = session('branch_filter_id', auth()->user()->branch_id);
-
-                                        if ($userBranchId == 1) {
-                                            if ($filterBranchId) {
-                                                $branch_product = App\Models\BranchProduct::with('branch')->where(
-                                                    'branch_id',
-                                                    $filterBranchId,
-                                                )
-                                                    ->where('product_id', $data->id)
-                                                    ->get();
-                                            } else {
-                                                $branch_product = App\Models\BranchProduct::with('branch')->where(
-                                                    'product_id',
-                                                    $data->id,
-                                                )->get();
-                                            }
-                                        } else {
-                                            $branch_product = App\Models\BranchProduct::with('branch')->where('product_id', $data->id)
-                                                ->where('branch_id', $userBranchId)
-                                                ->get();
-                                        }
+                                        $count_inv = $data->invoice_items_count ?? 0;
+                                        $count_pur = $data->purchase_items_count ?? 0;
+                                        $branch_product = $data->branch_products;
                                     @endphp
                                     <tr>
                                         <td class="table_data_style_left">{{ $loop->index + 1 }}</td>

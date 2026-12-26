@@ -229,13 +229,16 @@ function main_menu_permission($menuName)
 if (!function_exists('get_setting')) {
     function get_setting($key)
     {
-        $settings = Cache::remember('business_settings', 86400, function () {
-            return BusinessSetting::all();
-        });
+        static $settingsMap = null;
 
-        $setting = $settings->where('type', $key)->first();
+        if ($settingsMap === null) {
+            $settings = Cache::remember('business_settings', 86400, function () {
+                return BusinessSetting::all();
+            });
+            $settingsMap = $settings->pluck('value', 'type')->all();
+        }
 
-        return $setting?->value ?? "";
+        return $settingsMap[$key] ?? "";
     }
 }
 
@@ -247,8 +250,7 @@ if (!function_exists('invoiced_qty')) {
             $userBranchId = auth()->user()->branch_id;
             $filterBranchId = session('branch_filter_id', auth()->user()->branch_id);
             if ($product->unit->related_unit  == null) {
-                $query = InvoiceItem::with('invoice')
-                    ->where('product_id', $product->id);
+                $query = InvoiceItem::where('product_id', $product->id);
 
                 if ($userBranchId == 1) {
                     if ($filterBranchId) {
@@ -257,14 +259,18 @@ if (!function_exists('invoiced_qty')) {
                 } else {
                     $query->where('branch_id', $userBranchId);
                 }
-                
-                $inv_stock = InvoiceItem::filterByFakeSale($query)->sum('actual_main');
+
+                $user = auth()->user();
+                if (!$user || (float) ($user->fake_sale_percentage ?? 0) <= 0) {
+                    $inv_stock = (float) $query->sum('actual_main');
+                } else {
+                    $inv_stock = InvoiceItem::filterByFakeSale($query->with('invoice'))->sum('actual_main');
+                }
                 $total_stock = $inv_stock;
                 $data['stock_qty'] = $total_stock . ' ' . $product->unit->name;
             } else {
                 //invoice
-                $query = InvoiceItem::with('invoice')
-                    ->where('product_id', $product->id);
+                $query = InvoiceItem::where('product_id', $product->id);
 
                 if ($userBranchId == 1) {
                     if ($filterBranchId) {
@@ -274,9 +280,16 @@ if (!function_exists('invoiced_qty')) {
                     $query->where('branch_id', $userBranchId);
                 }
 
-                $filteredItems = InvoiceItem::filterByFakeSale($query);
-                $inv_stock_main = $filteredItems->sum('actual_main');
-                $inv_total_sub = $filteredItems->sum('actual_sub');
+                $user = auth()->user();
+                if (!$user || (float) ($user->fake_sale_percentage ?? 0) <= 0) {
+                    $sums = $query->selectRaw('COALESCE(SUM(actual_main), 0) as main_sum, COALESCE(SUM(actual_sub), 0) as sub_sum')->first();
+                    $inv_stock_main = (float) ($sums->main_sum ?? 0);
+                    $inv_total_sub = (float) ($sums->sub_sum ?? 0);
+                } else {
+                    $filteredItems = InvoiceItem::filterByFakeSale($query->with('invoice'));
+                    $inv_stock_main = $filteredItems->sum('actual_main');
+                    $inv_total_sub = $filteredItems->sum('actual_sub');
+                }
                 
                 $inv_total_main = (float)($inv_stock_main * $product->unit->related_value);
 
@@ -336,8 +349,7 @@ if (!function_exists('returned_qty')) {
             $userBranchId = auth()->user()->branch_id;
             $filterBranchId = session('branch_filter_id', auth()->user()->branch_id);
 
-            $query = ReturnItem::with('return.invoice')
-                ->where('product_id', $product->id);
+            $query = ReturnItem::where('product_id', $product->id);
 
             if ($userBranchId == 1) {
                 if ($filterBranchId) {
@@ -347,15 +359,26 @@ if (!function_exists('returned_qty')) {
                 $query->where('branch_id', $userBranchId);
             }
 
+            $user = auth()->user();
+            $noFake = !$user || (float) ($user->fake_sale_percentage ?? 0) <= 0;
+
             if ($product->unit->related_unit  == null) {
-                $inv_stock = ReturnItem::filterByFakeSale($query)->sum('main_qty');
+                $inv_stock = $noFake
+                    ? (float) $query->sum('main_qty')
+                    : ReturnItem::filterByFakeSale($query->with('return.invoice'))->sum('main_qty');
                 $total_stock = $inv_stock;
                 $data['stock_qty'] = $total_stock . ' ' . $product->unit->name;
             } else {
                 //return
-                $filteredItems = ReturnItem::filterByFakeSale($query);
-                $inv_stock_main = $filteredItems->sum('main_qty');
-                $inv_total_sub = $filteredItems->sum('sub_qty');
+                if ($noFake) {
+                    $sums = $query->selectRaw('COALESCE(SUM(main_qty), 0) as main_sum, COALESCE(SUM(sub_qty), 0) as sub_sum')->first();
+                    $inv_stock_main = (float) ($sums->main_sum ?? 0);
+                    $inv_total_sub = (float) ($sums->sub_sum ?? 0);
+                } else {
+                    $filteredItems = ReturnItem::filterByFakeSale($query->with('return.invoice'));
+                    $inv_stock_main = $filteredItems->sum('main_qty');
+                    $inv_total_sub = $filteredItems->sum('sub_qty');
+                }
 
                 $inv_total_main = (float)($inv_stock_main * $product->unit->related_value);
                 $inv_total_stock = (float)($inv_total_main + $inv_total_sub);
@@ -945,7 +968,12 @@ if (!function_exists('product_fake_stock_val')) {
         if ($branchId) {
             $query->where('branch_id', $branchId);
         }
-        $actualStock = $query->sum('stock_qty');
+        $actualStock = (float) $query->sum('stock_qty');
+
+        $user = auth()->user();
+        if (!$user || (float) ($user->fake_sale_percentage ?? 0) <= 0) {
+            return $actualStock;
+        }
 
         $invQuery = InvoiceItem::with('invoice')->where('product_id', $product->id);
         $retQuery = ReturnItem::with('return.invoice')->where('product_id', $product->id);

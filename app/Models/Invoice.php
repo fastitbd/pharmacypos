@@ -60,13 +60,19 @@ class Invoice extends Model
         return $this->hasMany(InvoiceEditLog::class, 'invoice_id')->orderBy('created_at', 'desc');
     }
 
-
-
+    public function returnTbl()
+    {
+        return $this->hasOne(ReturnTbl::class, 'invoice_id');
+    }
 
     public static function getFakeSum($query, $column = 'total_amount')
     {
-        // যদি কোয়েরি বিল্ডার হয়, তাহলে তা এক্সিকিউট করবেন, কিন্তু ফিল্টারিং পরে করবেন
+        $user = auth()->user();
+
         if ($query instanceof \Illuminate\Database\Eloquent\Builder) {
+            if (!$user || (float) ($user->fake_sale_percentage ?? 0) <= 0) {
+                return (float) $query->sum($column);
+            }
             $invoices = $query->get();
         } elseif ($query instanceof \Illuminate\Support\Collection) {
             $invoices = $query;

@@ -64,8 +64,14 @@ class ProductController extends Controller
             'subCategory',
             'unit.related_unit',
             'product_variations.size',
-            'product_variations.color'
-        ])->where('is_service', 0);
+            'product_variations.color',
+            'branch_products' => function ($q) use ($targetBranchId) {
+                $q->with('branch');
+                if ($targetBranchId) {
+                    $q->where('branch_id', $targetBranchId);
+                }
+            },
+        ])->withCount(['invoiceItems', 'purchaseItems'])->where('is_service', 0);
 
         if ($userBranchId != 1) {
             $query->whereExists(function ($q) use ($userBranchId) {

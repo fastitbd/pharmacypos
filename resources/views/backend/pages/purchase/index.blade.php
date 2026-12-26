@@ -195,28 +195,15 @@
                                         $total_amt += $display_total;
                                         $total_due += $display_due;
                                         
-                                        $purchase_item = App\Models\PurchaseItem::where(
-                                            'purchase_id',
-                                            $data->id,
-                                        )->first();
-                                        $purchase_items = App\Models\PurchaseItem::where(
-                                            'purchase_id',
-                                            $data->id,
-                                        )->get();
-                                        $total_stock += App\Models\PurchaseItem::where('purchase_id', $data->id)->sum(
-                                            'main_qty',
-                                        );
-                                        $pur_qty = App\Models\PurchaseItem::where('purchase_id', $data->id)->sum(
-                                            'main_qty',
-                                        );
+                                        $purchase_items = $data->purchaseItems;
+                                        $purchase_item = $purchase_items->first();
+                                        $pur_qty = $purchase_items->sum('main_qty');
+                                        $total_stock += $pur_qty;
                                         $total_qty = 0;
                                         foreach ($purchase_items as $item) {
-                                            $item = App\Models\PurchaseItem::where('id', $item->id)->first();
-                                            $product = App\Models\Product::where('id', $item->product_id)
-                                                ->with('unit.related_unit')
-                                                ->first();
+                                            $product = $item->product;
                                             $sub_qty = $item->sub_qty ?? 0;
-                                            $related_value = ($product->unit->related_value > 0) ? $product->unit->related_value : 1;
+                                            $related_value = ($product && $product->unit && $product->unit->related_value > 0) ? $product->unit->related_value : 1;
 
                                             // main_qty + sub_qty convert to total units
                                             $total_main = ($item->main_qty * $related_value) + $sub_qty;
@@ -224,9 +211,7 @@
                                             $total_qty += $total_main;
                                         }
 
-                                        $sto_qty = App\Models\PurchaseItem::where('purchase_id', $data->id)->sum(
-                                            'stock_qty',
-                                        );
+                                        $sto_qty = $purchase_items->sum('stock_qty');
                                         $stock_in = (float) $total_qty;
                                         $available = (float) $sto_qty;
                                         $purchaseCompanies = $data->purchaseItems->pluck('product.company')->filter()->unique()->values();
@@ -340,19 +325,19 @@
                         {{-- Render modals here outside the table --}}
                         @foreach ($purchases as $data)
                             @php
-                                $purchase_items = App\Models\PurchaseItem::where('purchase_id', $data->id)->get();
+                                $purchase_items = $data->purchaseItems;
                                 $display_total = ($data->rtn_total_amount > 0) ? $data->rtn_total_amount : $data->total_amount;
                                 $display_paid = ($data->rtn_total_amount > 0) ? $data->rtn_total_paid : $data->total_paid;
                                 $display_due = ($data->status == 1 || $data->total_due <= 0.009) ? 0 : (($data->rtn_total_amount > 0) ? $data->rtn_total_due : $data->total_due);
                                 if ($display_due <= 0.009) {
                                     $display_due = 0;
                                 }
-                                $sto_qty = App\Models\PurchaseItem::where('purchase_id', $data->id)->sum('stock_qty');
+                                $sto_qty = $purchase_items->sum('stock_qty');
                                 $total_qty = 0;
                                 foreach ($purchase_items as $item) {
-                                    $product = App\Models\Product::where('id', $item->product_id)->with('unit.related_unit')->first();
+                                    $product = $item->product;
                                     $sub_qty = $item->sub_qty ?? 0;
-                                    $related_value = ($product->unit->related_value > 0) ? $product->unit->related_value : 1;
+                                    $related_value = ($product && $product->unit && $product->unit->related_value > 0) ? $product->unit->related_value : 1;
                                     $total_qty += ($item->main_qty * $related_value) + $sub_qty;
                                 }
                                 $stock_in = (float) $total_qty;
@@ -479,9 +464,9 @@
                                                     <tbody>
                                                         @foreach ($purchase_items as $m_idx => $m_item)
                                                             @php
-                                                                $product = App\Models\Product::where('id', $m_item->product_id)->with('unit.related_unit')->first();
-                                                                if ($product->unit->related_unit == null) {
-                                                                    $qty_str = $m_item->actual_main . ' ' . $product->unit->name;
+                                                                $product = $m_item->product;
+                                                                if (!$product || !$product->unit || $product->unit->related_unit == null) {
+                                                                    $qty_str = $m_item->actual_main . ' ' . ($product->unit->name ?? 'pcs');
                                                                 } else {
                                                                     $sub_qty = $m_item->actual_sub == null ? 0 : $m_item->actual_sub;
                                                                     $qty_str = $m_item->actual_main . ' ' . $product->unit->name . ' ' . $sub_qty . ' ' . $product->unit->related_unit->name;

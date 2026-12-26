@@ -50,7 +50,14 @@ class PurchaseController extends Controller
         $data['selectedProduct'] = $request->filled('product_id') ? Product::find($request->product_id) : null;
         $data['allProduct'] = $data['selectedProduct'] ? collect([$data['selectedProduct']]) : collect([]);
 
-        $query = Purchase::with('supplier', 'user', 'purchaseItems.product')
+        $query = Purchase::with([
+            'supplier',
+            'user',
+            'branch',
+            'purchaseItems.product.unit.related_unit',
+            'purchaseItems.product_variation.size',
+            'purchaseItems.product_variation.color',
+        ])
             ->when($branchId, function ($q) use ($branchId) {
                 return $q->where('branch_id', $branchId);
             });

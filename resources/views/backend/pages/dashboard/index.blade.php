@@ -39,63 +39,52 @@
         $filterBranchId = session('branch_filter_id', null);
         $branchIdForQuery = ($userBranchId == 1 && $filterBranchId) ? $filterBranchId : ($userBranchId == 1 ? null : $userBranchId);
 
-        $invoiceQuery = App\Models\Invoice::query();
-        $total_return_query = App\Models\ReturnTbl::query();
-        $total_purchase_query = App\Models\Purchase::query();
-        $return_purchase_query = App\Models\ReturnPurchase::query();
-        $baseQuery = App\Models\Invoice::where('sale_type', 'Online');
-        $top_selling_query = App\Models\InvoiceItem::select('product_id', \DB::raw('SUM(main_qty) as total_qty'));
-
-        if ($branchIdForQuery) {
-            $invoiceQuery->where('branch_id', $branchIdForQuery);
-            $total_return_query->where('branch_id', $branchIdForQuery);
-            $total_purchase_query->where('branch_id', $branchIdForQuery);
-            $return_purchase_query->where('branch_id', $branchIdForQuery);
-            $baseQuery->where('branch_id', $branchIdForQuery);
-            $top_selling_query->where('branch_id', $branchIdForQuery);
-        }
-
-        $total_invoice = App\Models\Invoice::getFakeSum($invoiceQuery, 'total_amount');
-        $total_return = $total_return_query->sum('total_return');
-        $total_purchase = $total_purchase_query->sum('total_amount');
-        $return_purchase = $return_purchase_query->sum('total_return');
+        // Reuse controller-computed totals instead of duplicating identical queries
+        $total_invoice = $total_sale ?? 0;
+        $total_return = $total_return_amount ?? 0;
+        $total_purchase = $total_pur_amount ?? 0;
         $currency = '৳';
 
-        // Order Summary Counts
-        $total_orders_count = (clone $baseQuery)->count();
-        
-        $pending_orders_count = (clone $baseQuery)
-            ->whereIn('order_status', ['pending', 'in_review', 'hold', 'unknown'])->count();
-            
-        $cancelled_orders_count = (clone $baseQuery)
-            ->whereIn('order_status', ['cancelled', 'cancelled_approval_pending'])->count();
-            
-        $completed_delivered_count = (clone $baseQuery)
-            ->whereIn('order_status', ['delivered', 'partial_delivered', 'delivered_approval_pending'])->count();
-        
-        $shipped_orders_count = (clone $baseQuery)
-            ->whereNotNull('consignment_id')->where('consignment_id', '!=', '')
-            ->whereNotIn('order_status', [
-                'pending', 'in_review', 'hold', 'unknown', 
-                'delivered', 'partial_delivered', 'delivered_approval_pending', 
-                'cancelled', 'cancelled_approval_pending', 
-                'returned'
-            ])->count();
-            
-        $courier_pending_count = (clone $baseQuery)
-            ->where('order_status', 'Failed to place order')->count();
-            
-        $returned_orders_count = (clone $baseQuery)
-            ->where(function($q) {
-                $q->where('status', 2)->orWhereIn('order_status', ['returned']);
-            })->count();
+        $total_orders_count = 0;
+        $pending_orders_count = 0;
+        $cancelled_orders_count = 0;
+        $completed_delivered_count = 0;
+        $shipped_orders_count = 0;
+        $courier_pending_count = 0;
+        $returned_orders_count = 0;
+        $top_selling_products = collect();
 
-        // Top Selling Products Query
-        $top_selling_products = $top_selling_query->groupBy('product_id')
-            ->orderBy('total_qty', 'desc')
-            ->limit(10)
-            ->with('product')
-            ->get();
+        if (env('APP_ONLINE') == 'yes') {
+            $orderSummary = \DB::table('invoices')
+                ->where('sale_type', 'Online')
+                ->when($branchIdForQuery, fn($q) => $q->where('branch_id', $branchIdForQuery))
+                ->selectRaw("
+                    COUNT(*) as total_orders,
+                    SUM(CASE WHEN order_status IN ('pending', 'in_review', 'hold', 'unknown') THEN 1 ELSE 0 END) as pending_orders,
+                    SUM(CASE WHEN order_status IN ('cancelled', 'cancelled_approval_pending') THEN 1 ELSE 0 END) as cancelled_orders,
+                    SUM(CASE WHEN order_status IN ('delivered', 'partial_delivered', 'delivered_approval_pending') THEN 1 ELSE 0 END) as delivered_orders,
+                    SUM(CASE WHEN consignment_id IS NOT NULL AND consignment_id != '' AND (order_status IS NULL OR order_status NOT IN ('pending', 'in_review', 'hold', 'unknown', 'delivered', 'partial_delivered', 'delivered_approval_pending', 'cancelled', 'cancelled_approval_pending', 'returned')) THEN 1 ELSE 0 END) as shipped_orders,
+                    SUM(CASE WHEN order_status = 'Failed to place order' THEN 1 ELSE 0 END) as courier_pending,
+                    SUM(CASE WHEN status = 2 OR order_status = 'returned' THEN 1 ELSE 0 END) as returned_orders
+                ")
+                ->first();
+
+            $total_orders_count = (int) ($orderSummary->total_orders ?? 0);
+            $pending_orders_count = (int) ($orderSummary->pending_orders ?? 0);
+            $cancelled_orders_count = (int) ($orderSummary->cancelled_orders ?? 0);
+            $completed_delivered_count = (int) ($orderSummary->delivered_orders ?? 0);
+            $shipped_orders_count = (int) ($orderSummary->shipped_orders ?? 0);
+            $courier_pending_count = (int) ($orderSummary->courier_pending ?? 0);
+            $returned_orders_count = (int) ($orderSummary->returned_orders ?? 0);
+
+            $top_selling_products = App\Models\InvoiceItem::select('product_id', \DB::raw('SUM(main_qty) as total_qty'))
+                ->when($branchIdForQuery, fn($q) => $q->where('branch_id', $branchIdForQuery))
+                ->groupBy('product_id')
+                ->orderBy('total_qty', 'desc')
+                ->limit(10)
+                ->with('product.unit.related_unit')
+                ->get();
+        }
     @endphp
 
     <div class="">

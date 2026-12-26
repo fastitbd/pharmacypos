@@ -226,12 +226,8 @@
                                         $total_paid += $data->total_paid;
                                         $total_amt += $data->total_amount;
                                         $total_due += $data->total_due;
-                                        $inv_items = App\Models\InvoiceItem::where('invoice_id', $data->id)->get();
-                                        $payments = App\Models\BankTransaction::where('invoice_id', $data->id)->get();
-                                        $pay_count = $payments->count();
-                                        $return_tbl = App\Models\ReturnTbl::where('invoice_id', $data->id)->first();
-                                        $del_invoice = App\Models\Invoice::where('id', $data->id)->latest()->first();
-                                        // dd($del_invoice->id);
+                                        $inv_items = $data->invoiceItems;
+                                        $return_tbl = $data->returnTbl;
                                     @endphp
                                     <tr class="text-center">
                                         <td class="table_data_style_left">{{ $key + 1 }}</td>
@@ -367,9 +363,12 @@
                         </table>
 
                         {{-- Render modals here outside the table --}}
+                        @php
+                            $bank_accounts = $bankAccount ?? App\Models\BankAccount::where('status', 1)->orderBy('bank_name', 'asc')->get();
+                        @endphp
                         @foreach ($invoices as $data)
                              @php
-                                 $return_tbl = App\Models\ReturnTbl::where('invoice_id', $data->id)->first();
+                                 $return_tbl = $data->returnTbl;
                              @endphp
 
                              {{-- return amount modal  --}}
@@ -385,11 +384,6 @@
                                      </div>
                                      <div class="mt-2 col-md-12">
                                          <label class="form-label font-weight-bold">{{ __('Bank Account *') }}</label>
-                                         @php
-                                             $bank_accounts = App\Models\BankAccount::where('status', 1)
-                                                 ->orderBy('bank_name', 'asc')
-                                                 ->get();
-                                         @endphp
                                          <select class="select2" name="bank_id">
                                              @foreach ($bank_accounts as $bank_account)
                                                  <option value="{{ $bank_account->id }}">
@@ -541,7 +535,7 @@
                                               </div>
 
                                               @php
-                                                  $raw_modal_items = App\Models\InvoiceItem::where('invoice_id', $data->id)->with('product.unit.related_unit', 'product_variation.size', 'product_variation.color')->get();
+                                                  $raw_modal_items = $data->invoiceItems;
                                                   $modal_items = $raw_modal_items->groupBy(function($item) {
                                                       return $item->product_id . '_' . ($item->product_variation_id ?? 0);
                                                   });
@@ -647,8 +641,13 @@
                                                                       @if (!empty($m_item->product?->company))
                                                                           <br><small class="text-info font-weight-bold">{{ __('Company') }}: {{ $m_item->product->company }}</small>
                                                                       @endif
-                                                                       @if ($m_item->suppliers->isNotEmpty())
-                                                                           <span class="badge badge-secondary ml-1">{{ $m_item->suppliers->pluck('name')->implode(', ') }}</span>
+                                                                       @php
+                                                                           $modalSupplierLabel = !empty($m_item->imei)
+                                                                               ? ($m_item->suppliers->isNotEmpty() ? $m_item->suppliers->pluck('name')->implode(', ') : '')
+                                                                               : ($productSupplierMap[$m_item->product_id] ?? '');
+                                                                       @endphp
+                                                                       @if (!empty($modalSupplierLabel))
+                                                                           <span class="badge badge-secondary ml-1">{{ $modalSupplierLabel }}</span>
                                                                        @endif
                                                                       @if ($m_item->is_return == 1)
                                                                           <span class="badge badge-danger ml-1">{{ __('Return') }}</span>
