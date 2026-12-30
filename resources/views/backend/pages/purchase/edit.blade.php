@@ -158,8 +158,8 @@
                                 <table class="table table-striped text-center">
                                     <thead>
                                         <tr class="header_bg">
-                                            {{-- <th class="header_style_left" width="">Sl</th> --}}
-                                            <th class="header_style_left">{{ __('Product') }}</th>
+                                            <th class="header_style_left" width="4%">{{ __('#SL') }}</th>
+                                            <th>{{ __('Product') }}</th>
                                             @if (env('APP_IMEI') == 'yes')
                                                 <th width="">{{ __('IMEI') }}</th>
                                             @endif
@@ -199,8 +199,11 @@
                                             $selectedRackIds = $item->product ? $item->product->racks->pluck('id')->toArray() : [];
                                         @endphp
                                         <tr>
-                                            <input type="hidden" name="itemID[{{ $key }}]" value="{{ $item->id }}">
-                                            <td class="table_data_style_left">
+                                            <td class="table_data_style_left sl-no font-weight-bold">
+                                                {{ $loop->iteration }}
+                                                <input type="hidden" name="itemID[{{ $key }}]" value="{{ $item->id }}">
+                                            </td>
+                                            <td>
                                                 {{-- Product Name --}}
                                                 {{ $item->product?->name }} - {{ $item->product?->barcode }}
                                                 @if (!empty($item->product?->company))
@@ -249,7 +252,7 @@
                                             </td>
                                             @endif
                                             <td>
-                                                <input type="number" style="min-width: 70px;" class="form-control rate"
+                                                <input type="number" step="any" min="0" style="min-width: 70px;" class="form-control rate"
                                                     name="new_rate[{{ $key }}]" value="{{ $item->rate }}"
                                                     onchange="recalcRow(this)" oninput="recalcRow(this)" />
                                             </td>
@@ -262,16 +265,16 @@
                                                         <input type="text" class="has_sub_unit" hidden value="false">
                                                         <label class="ml-2 mt-2  mr-2"
                                                             style="padding-top: 5px;">{{ $item->product->unit->name }}:</label>
-                                                        <input type="number" value="{{ $item->main_qty }}"
+                                                        <input type="number" step="any" value="{{ $item->main_qty }}"
                                                             class="form-control col main_qty" name="new_main_qty[{{ $key }}]"
                                                             data-value="{{ $item->stock_qty }}"
                                                             data-related="{{ $item->product->unit->related_value }}"
                                                             {{ $isImei ? 'readonly' : '' }}
-                                                            onkeydown="return event.keyCode !== 190" min="0"
+                                                            min="0"
                                                             onchange="recalcRow(this)" oninput="recalcRow(this)">
                                                         <input type="hidden" value="{{ $item->sub_qty }}"
                                                             class="form-control col sub_qty mr-1" name="new_sub_qty[{{ $key }}]"
-                                                            onkeydown="return event.keyCode !== 190" min="0"
+                                                            min="0"
                                                             max="{{ $item->product->unit->related_value - 1 }}">
                                                     @else
                                                         {{-- HAS SUB UNIT --}}
@@ -280,18 +283,18 @@
                                                             value="{{ $item->product->unit->related_value }}">
                                                         <label class="mr-1 ml-1"
                                                             style="padding-top: 5px;">{{ $item->product->unit->name }}:</label>
-                                                        <input type="number" value="{{ $item->main_qty }}"
+                                                        <input type="number" step="any" value="{{ $item->main_qty }}"
                                                             class="form-control col main_qty mr-1" name="new_main_qty[{{ $key }}]"
                                                             data-value="{{ $item->stock_qty }}"
                                                             data-related="{{ $item->product->unit->related_value }}"
                                                             {{ $isImei ? 'readonly' : '' }}
-                                                            onkeydown="return event.keyCode !== 190" min="0"
+                                                            min="0"
                                                             onchange="recalcRow(this)" oninput="recalcRow(this)">
                                                         <label class="mr-1"
                                                             style="padding-top: 5px;">{{ $item->product->unit->related_unit->name }}:</label>
-                                                        <input type="number" value="{{ $item->sub_qty }}"
+                                                        <input type="number" step="any" value="{{ $item->sub_qty }}"
                                                             class="form-control sub_qty mr-1" style="width: 80px; flex: none;" name="new_sub_qty[{{ $key }}]"
-                                                            onkeydown="return event.keyCode !== 190" min="0"
+                                                            min="0"
                                                             max="{{ $item->product->unit->related_value - 1 }}"
                                                             onchange="recalcRow(this)" oninput="recalcRow(this)">
                                                     @endif
@@ -327,7 +330,7 @@
                                     @endforeach
                                     </tbody>
                                      @php
-                                         $footerColspan = 4 + (env('APP_IMEI') == 'yes' ? 1 : 0) + (env('APP_WARRANTY') == 'yes' ? 1 : 0) + (is_rack_enabled() ? 1 : 0);
+                                         $footerColspan = 5 + (env('APP_IMEI') == 'yes' ? 1 : 0) + (env('APP_WARRANTY') == 'yes' ? 1 : 0) + (is_rack_enabled() ? 1 : 0);
                                      @endphp
                                      <tfoot>
                                          <tr class="bg-light-primary">
@@ -743,18 +746,29 @@
 
         });
 
+        window.updatePurchaseSerial = function() {
+            $('#tbody tr').each(function(index) {
+                $(this).find('td.sl-no').contents().filter(function() {
+                    return this.nodeType === 3;
+                }).remove();
+                $(this).find('td.sl-no').prepend(document.createTextNode((index + 1) + ' '));
+            });
+        };
+
         $(document).on('click', '.remove-btn', function() {
             let itemIndex = $(this).attr('data-value');
             localData.splice(itemIndex, 1);
             localStorage.removeItem('pos-items');
             localStorage.setItem('pos-items', JSON.stringify(localData))
             $(this).parents('tr').remove();
+            updatePurchaseSerial();
             estimatedAmount();
         });
 
         $("#clearList").on('click', function() {
             localStorage.removeItem('pos-items');
             $("#tbody").html(empty);
+            updatePurchaseSerial();
             estimatedAmount();
         });
 
@@ -789,32 +803,32 @@
                     quantity_data =
                         `<input type="text" class="has_sub_unit" hidden value="false">
                             <label class="ml-2 mr-2" style="padding-top: 5px;">${data.product.unit.name}:</label>
-                            <input type="number" value="${data.stock_qty}" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" 
+                            <input type="number" step="any" value="${data.stock_qty}" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" 
                             data-value="${data.stock_qty}" data-related="${data.product.unit.related_value}" 
                             ${readonlyAttr}
-                            onkeydown="return event.keyCode !== 190" min="0"
+                            min="0"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">`;
                 } else {
                     quantity_data =
                         `<input type="text" class="has_sub_unit" hidden value="true">
                             <input type="text" class="conversion" hidden value="${data.product.unit.related_value}">
                             <label class="mr-1 ml-1" style="padding-top: 5px;">${data.product.unit.name}:</label>
-                            <input type="number" value="${data.stock_qty / (data.product.unit.related_value || 1) | 0}" class="form-control col main_qty mr-1" name="new_main_qty[${indexToUse}]" 
+                            <input type="number" step="any" value="${Math.floor((parseFloat(data.stock_qty) || 0) / (parseFloat(data.product.unit.related_value) || 1))}" class="form-control col main_qty mr-1" name="new_main_qty[${indexToUse}]" 
                             data-value="${data.stock_qty}" data-related="${data.product.unit.related_value}" 
                             ${readonlyAttr}
-                            onkeydown="return event.keyCode !== 190" min="0"
+                            min="0"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">
 
                             <label class="mr-1" style="padding-top: 5px;">${data.product.unit.related_unit ? data.product.unit.related_unit.name : 'sub'}:</label>
-                            <input type="number" value="${data.stock_qty % (data.product.unit.related_value || 1)}" class="form-control sub_qty mr-1" style="width: 80px; flex: none;" name="new_sub_qty[${indexToUse}]"  
-                            onkeydown="return event.keyCode !== 190" min="0" max="${data.product.unit.related_value-1}"
+                            <input type="number" step="any" value="${parseFloat(((parseFloat(data.stock_qty) || 0) % (parseFloat(data.product.unit.related_value) || 1)).toFixed(2))}" class="form-control sub_qty mr-1" style="width: 80px; flex: none;" name="new_sub_qty[${indexToUse}]"  
+                            min="0" max="${data.product.unit.related_value-1}"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">`;
                 }
             } else {
                 quantity_data =
                     `
                             <label class="ml-2 mr-2" style="padding-top: 5px;">pcs:</label>
-                            <input type="number" value="1" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" onkeydown="return event.keyCode !== 190" min="0">`;
+                            <input type="number" step="any" value="1" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" min="0">`;
                 name_data = `
                 ${data.product.name}
                     
@@ -824,7 +838,8 @@
             }
             let dom = `
                 <tr id="tbody_tr">
-                    <td class="table_data_style_left" style="min-width: 100px;">
+                    <td class="table_data_style_left sl-no font-weight-bold"></td>
+                    <td style="min-width: 100px;">
                         ${data.product.name + " - " + data.product.barcode }
                         ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
                         <input type="hidden" class="name" value="${name.replace(/[&\/\\#,+()$~%.'":*?<>{}]/g, '')}" name="name[]" />
@@ -852,7 +867,7 @@
                     </td>
                     @endif
                     <td>
-                        <input type="number" style="min-width: 100px;" value="${data.product.purchase_price}" class="form-control rate" name="new_rate[${indexToUse}]" />
+                        <input type="number" step="any" min="0" style="min-width: 100px;" value="${data.product.purchase_price}" class="form-control rate" name="new_rate[${indexToUse}]" />
                     </td>
                     <td>
                         <div class="form-row" style="min-width: 100px;">
@@ -872,7 +887,7 @@
                     </td>
                     @endif
                     <td>
-                        <input type="number" style="min-width: 100px;"  name="new_subtotal_input[${indexToUse}]" class="form-control sub_total" value="${data.product.purchase_price}"/>
+                        <input type="number" step="any" style="min-width: 100px;"  name="new_subtotal_input[${indexToUse}]" class="form-control sub_total" value="${data.product.purchase_price}"/>
                     </td>
                     <td class="table_data_style_right">
                         <a href="#" class="remove-btn item-index" data-value="${indexToUse}"><i class="fa fa-trash"></i></a>
@@ -880,6 +895,7 @@
                 </tr>
             `;
             $("#tbody").prepend(dom);
+            updatePurchaseSerial();
             $('.select2-rack').select2({ placeholder: "{{ __('Select Rack') }}", width: '100%' });
         }
 
@@ -1184,10 +1200,10 @@
             if (dueAmount < 0) dueAmount = 0;
 
             // Update DOM fields
-            $(".discount_amount").val(discountAmount); // hidden field
-            $(".vat_amount").val(vatAmount); // hidden field
-            $(".total_amount").val(total_amount); // total after discount
-            $(".due_amount").val(dueAmount); // due amount
+            $(".discount_amount").val(discountAmount.toFixed(2)); // hidden field
+            $(".vat_amount").val(vatAmount.toFixed(2)); // hidden field
+            $(".total_amount").val(total_amount.toFixed(2)); // total after discount
+            $(".due_amount").val(dueAmount.toFixed(2)); // due amount
         }
 
         // ===================order modal===================
@@ -1370,6 +1386,7 @@
         });
 
         $(document).ready(function() {
+            updatePurchaseSerial();
             recalcTotals();
         });
     </script>

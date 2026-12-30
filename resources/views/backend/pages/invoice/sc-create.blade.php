@@ -3658,7 +3658,8 @@
                                             <table class="table table-striped text-center">
                                                <thead>
                                                     <tr class="header_bg text-white">
-                                                        <th class="header_style_left" width="42%">{{ __('Product') }}</th>
+                                                        <th class="header_style_left" width="4%">{{ __('#SL') }}</th>
+                                                        <th width="38%">{{ __('Product') }}</th>
                                                         <th width="10%">{{ __('Rate') }}</th>
                                                         @if ($show_imei)
                                                             <th width="">{{ __('IMEI') }}</th>
@@ -3784,7 +3785,7 @@
                                                     <div class="col-md-4 mb-2">
                                                         <div class="d-flex align-items-center justify-content-between">
                                                             <span class="bank-name-label" style="font-size: 12px; font-weight: 600;">{{ $bank_account->bank_name }}</span>
-                                                            <input type="number" name="amounts[{{ $bank_account->id }}]"
+                                                            <input type="number" step="any" name="amounts[{{ $bank_account->id }}]"
                                                                 class="form-control bank-amount-input" placeholder="0" min="0" value="0" style="max-width: 120px; height: 32px; border-radius: 6px; padding: 4px 8px; text-align: center;">
                                                         </div>
                                                     </div>
@@ -6242,12 +6243,19 @@
             delay: 150
         });
 
+        function updateSerialNumbers() {
+            $("#tbody tr").each(function(index) {
+                $(this).find("td.sl-no").text(index + 1);
+            });
+        }
+
         $(document).on('click', '.remove-btn', function() {
             let itemIndex = $(this).attr('data-value');
             localData.splice(itemIndex, 1);
             localStorage.removeItem('pos-items');
             localStorage.setItem('pos-items', JSON.stringify(localData))
             $(this).parents('tr').remove();
+            updateSerialNumbers();
             estimatedAmount();
         });
 
@@ -6321,6 +6329,7 @@
             localData = [];
             window.isFullDueManual = false;
             $("#tbody").html('');
+            updateSerialNumbers();
             @if (is_vat_enabled())
             $('.vat').val('0');
             @endif
@@ -6584,7 +6593,8 @@
 
             let dom = `
                     <tr id="tbody_tr" class="item-row" data-is-service="${data.product.is_service || 0}" data-product-id="${data.product.id}">
-                        <td class="table_data_style_left text-left" style="width: 28%; min-width: 120px;">
+                        <td class="table_data_style_left text-center sl-no font-weight-bold" style="width: 4%; min-width: 32px;"></td>
+                        <td class="text-left" style="width: 26%; min-width: 120px;">
                             <span class="font-weight-bold">${data.product.name}</span>
                             ${data.product.company ? `<div class="small text-primary font-weight-bold" style="font-size: 11px;">${data.product.company}</div>` : ''}
                             ${data.product.is_service == 1 ? `<div class="text-info small mt-1 fw-bold">Cost: ${data.product.purchase_price || '0.00'} | Sale: ${data.product.selling_price || '0.00'}</div>` : ''}
@@ -6657,6 +6667,7 @@
                     `;
 
             $("#tbody").prepend(dom);
+            updateSerialNumbers();
         }
 
         // ========================================
@@ -7308,7 +7319,7 @@
                         position: "topRight",
                     });
                 }
-                discountAmount = Math.round(estimated_amount * (discountVal / 100));
+                discountAmount = Math.round(estimated_amount * (discountVal / 100) * 100) / 100;
                 $(".discount_amount").val(discountVal > 0 ? (discountVal + '%') : '');
             } else {
                 discountAmount = discountVal;
@@ -8241,7 +8252,7 @@
                             product_discount_type: row.find(".product_discount_type").val() || 'percent',
                             sub_total: parseFloat(row.find(".sub_total").val()) || 0,
                             imei: row.find(".imei_input").val() || '',
-                            product_name: row.find(".item-name, td:first").text().trim()
+                            product_name: row.find("input[name='name[]']").val() || row.find(".item-name, td:eq(1)").text().trim()
                         });
                     }
                 }
@@ -8734,7 +8745,7 @@ function calculateInstallmentsForPanel(panel, source) {
     let discountAmount = 0;
     if (discountVal.includes("%")) {
         let percent = parseFloat(discountVal.replace('%', '')) || 0;
-        discountAmount = Math.round(estimatedVal * (percent / 100));
+        discountAmount = Math.round(estimatedVal * (percent / 100) * 100) / 100;
     } else {
         discountAmount = parseFloat(discountVal) || 0;
     }

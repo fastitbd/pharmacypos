@@ -208,18 +208,18 @@ class PurchaseController extends Controller
             }
         }
 
-        $true_discount_amount = $request->discount_amount ?? 0;
-        $true_vat_amount = $request->vat_amount ?? 0;
+        $true_discount_amount = (float) ($request->discount_amount ?? 0);
+        $true_vat_amount = (float) ($request->vat_amount ?? 0);
         $true_total_amount = round($true_estimated_amount + $true_vat_amount - $true_discount_amount, 2);
 
-        if (round($request->paid_amount, 2) > $true_total_amount) {
+        if (round((float) ($request->paid_amount ?? 0), 2) > $true_total_amount) {
             return back()->with('error', 'Paid amount cannot be greater than the calculated grand total (' . $true_total_amount . ').');
         }
 
         $supplierId = !empty($request->supplier_id) ? (int)$request->supplier_id : 1;
         $supplier = Supplier::find($supplierId);
         if ($supplier && (strtolower($supplier->name) == 'walking supplier' || strtolower($supplier->name) == 'walk-in supplier' || $supplier->id == 1)) {
-            if (round($request->paid_amount, 2) < $true_total_amount) {
+            if (round((float) ($request->paid_amount ?? 0), 2) < $true_total_amount) {
                 return back()->with('error', 'Walking / Walk-in Supplier cannot make due purchases. Please pay the full amount.');
             }
         }
@@ -471,11 +471,11 @@ class PurchaseController extends Controller
             }
         }
 
-        $true_discount_amount = $request->discount_amount ?? 0;
-        $true_vat_amount = $request->vat_amount ?? 0;
+        $true_discount_amount = (float) ($request->discount_amount ?? 0);
+        $true_vat_amount = (float) ($request->vat_amount ?? 0);
         $true_total_amount = round($true_estimated_amount + $true_vat_amount - $true_discount_amount, 2);
 
-        $calculated_due = round($true_total_amount - ($request->paid_amount ?? 0), 2);
+        $calculated_due = round($true_total_amount - (float) ($request->paid_amount ?? 0), 2);
 
         $supplierId = !empty($request->supplier_id) ? (int)$request->supplier_id : ($purchase->supplier_id ?: 1);
         $supplier = Supplier::find($supplierId);
@@ -582,19 +582,19 @@ class PurchaseController extends Controller
                         $sold_qty = max(0, $old_original_stock - $oldItem->stock_qty);
 
                         // Calculate new requested quantity in sub-unit terms
-                        $new_main = (int)($request->new_main_qty[$key] ?? 0);
-                        $new_sub = (int)($request->new_sub_qty[$key] ?? 0);
+                        $new_main = (float)($request->new_main_qty[$key] ?? 0);
+                        $new_sub = (float)($request->new_sub_qty[$key] ?? 0);
                         if ($oldItem->product && $oldItem->product->unit && $oldItem->product->unit->related_unit == null) {
                             $new_qty_total = $new_main;
                         } else {
                             $new_qty_total = ($new_main * $conversion) + $new_sub;
                         }
 
-                        if ($new_qty_total < $sold_qty) {
+                        if ($new_qty_total + 0.0001 < $sold_qty) {
                             $unitName = $oldItem->product->unit->name ?? 'pcs';
                             if ($oldItem->product && $oldItem->product->unit && $oldItem->product->unit->related_unit != null) {
                                 $sold_main = (int)($sold_qty / $conversion);
-                                $sold_sub = $sold_qty % $conversion;
+                                $sold_sub = fmod($sold_qty, $conversion);
                                 $subUnitName = $oldItem->product->unit->related_unit->name ?? 'sub';
                                 $sold_text = "$sold_main $unitName, $sold_sub $subUnitName";
                             } else {

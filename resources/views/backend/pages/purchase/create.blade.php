@@ -576,6 +576,12 @@
                 return html;
             }
 
+            function updatePurchaseSerial() {
+                $("#table_body tr").each(function(index) {
+                    $(this).find("td.sl-no").text(index + 1);
+                });
+            }
+
             function toggleSubmitAndResetButtons() {
                 if ($("#table_body tr").length > 0) {
                     $(".submitAndReset").show();
@@ -653,14 +659,13 @@
                                         <label class="ml-4 mr-2" style="padding-top: 8px;">${data.product.unit.name}:</label>
                                         <div class="input-group" style="width: 180px;">
                                             <button class="btn btn-outline-secondary btn-decrease" type="button" ${disabled}>-</button>
-                                            <input type="number" 
+                                            <input type="number" step="any"
                                                 class="form-control main_qty" 
                                                 value="" 
-                                                min="1"
+                                                min="0"
                                                 name="new_main_qty[${index}]"  
                                                 data-related="${data.product.unit.related_value}" 
-                                                ${readonly}
-                                                onkeydown="return event.keyCode !== 190">
+                                                ${readonly}>
                                                 <input type="hidden" value="0" class="sub_qty" name="new_sub_qty[${index}]">
                                             <button class="btn btn-outline-secondary btn-increase" type="button" ${disabled}>+</button>
                                         </div>`;
@@ -672,23 +677,22 @@
                                         <label class="mr-2 ml-4" style="padding-top: 8px;">${data.product.unit.name}:</label>
                                         <div class="input-group" style="width: 180px;">
                                             <button class="btn btn-outline-secondary btn-decrease" type="button" ${disabled}>-</button>
-                                            <input type="number" 
+                                            <input type="number" step="any"
                                                 class="form-control main_qty" 
                                                 value="" 
                                                 min="0"
                                                 name="new_main_qty[${index}]"  
                                                 data-related="${data.product.unit.related_value}" 
-                                                ${readonly}
-                                                onkeydown="return event.keyCode !== 190">
+                                                ${readonly}>
                                             <button class="btn btn-outline-secondary btn-increase" type="button" ${disabled}>+</button>
                                         </div>
                                         <label class="mr-2" style="padding-top: 8px;">${data.product.unit.related_unit.name}:</label>
-                                        <input type="number" value="0" class="form-control sub_qty" style="width: 80px; flex: none;" name="new_sub_qty[${index}]" data-related="${data.product.unit.related_value}"  onkeydown="return event.keyCode !== 190" min="0" max="${(data.product.unit.related_value || 1) - 1}">`;
+                                        <input type="number" step="any" value="0" class="form-control sub_qty" style="width: 80px; flex: none;" name="new_sub_qty[${index}]" data-related="${data.product.unit.related_value}" min="0" max="${(data.product.unit.related_value || 1) - 1}">`;
                                 }
 
                                 let row = `
                                         <tr>
-                                            <td>${count}</td>
+                                            <td class="sl-no font-weight-bold">${count}</td>
                                             <td>
                                                 ${data.product.name} - ${data.product.barcode}
                                                 ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
@@ -721,7 +725,7 @@
                                             @endif
                                             <td>
                                                 <div class="form-row text-center" style="width:100px">
-                                                    <input type="number" value="${data.product.purchase_price}" 
+                                                    <input type="number" step="any" min="0" value="${data.product.purchase_price}" 
                                                         class="form-control rate" name="new_rate[${index}]" required>
                                                 </div>
                                             </td>
@@ -766,7 +770,7 @@
                                         <label class="ml-4 mr-2" style="padding-top: 8px;">${data.product.unit.name}:</label>
                                         <div class="input-group" style="width: 180px;">
                                             <button class="btn btn-outline-secondary btn-decrease" type="button" ${disabled}>-</button>
-                                            <input type="number" value="" class="form-control col main_qty" name="new_main_qty[${data.product.id}]" min="1"  ${readonly} onkeydown="return event.keyCode !== 190">
+                                            <input type="number" step="any" value="" class="form-control col main_qty" name="new_main_qty[${data.product.id}]" min="0"  ${readonly}>
                                             <input type="hidden" value="0" class="sub_qty" name="new_sub_qty[${data.product.id}]">
                                             <button class="btn btn-outline-secondary btn-increase" type="button" ${disabled}>+</button>
                                         </div>
@@ -778,21 +782,20 @@
                                         <label class="mr-2 ml-4" style="padding-top: 8px;">${data.product.unit.name}:</label>
                                         <div class="input-group" style="width: 180px;">
                                                     <button class="btn btn-outline-secondary btn-decrease" type="button" ${disabled}>-</button>
-                                                    <input type="number" 
+                                                    <input type="number" step="any"
                                                              class="form-control main_qty" 
                                                              value="" 
                                                              min="0"
                                                              name="new_main_qty[${data.product.id}]"  data-related="${data.product.unit.related_value}" 
-                                                             ${readonly}
-                                                             onkeydown="return event.keyCode !== 190">
+                                                             ${readonly}>
                                                      <button class="btn btn-outline-secondary btn-increase" type="button" ${disabled}>+</button>
                                                  </div>
                                          <label class="mr-2 ml-4" style="padding-top: 8px;">${data.product.unit.related_unit.name}:</label>
-                                         <input type="number" value="0" class="form-control sub_qty" style="width: 80px; flex: none;" name="new_sub_qty[${data.product.id}]"  onkeydown="return event.keyCode !== 190" min="0" max="${(data.product.unit.related_value || 1) - 1}">`;
+                                         <input type="number" step="any" value="0" class="form-control sub_qty" style="width: 80px; flex: none;" name="new_sub_qty[${data.product.id}]" min="0" max="${(data.product.unit.related_value || 1) - 1}">`;
                             }
                             let row = `
                                 <tr>
-                                    <td>${count}</td>
+                                    <td class="sl-no font-weight-bold">${count}</td>
                                     <td>
                                         ${data.product.name} - ${data.product.barcode}
                                         ${data.product.company ? `<br><small class="text-info font-weight-bold">${data.product.company}</small>` : ''}
@@ -822,7 +825,7 @@
                                     @endif
                                     <td>
                                         <div class="form-row text-center" style="width:100px">
-                                        <input type="number" value="${data.product.purchase_price}" 
+                                        <input type="number" step="any" min="0" value="${data.product.purchase_price}" 
                                             class="form-control rate" name="new_rate[${data.product.id}]" required>
                                         </div>
                                     </td>
@@ -858,6 +861,7 @@
 
                         $('.select2-rack').select2({ placeholder: "{{ __('Select Rack') }}", width: '100%' });
                         db_pid_array.push(String(ui.item.id));
+                        updatePurchaseSerial();
                         toggleSubmitAndResetButtons(); // Show buttons after adding a product
                     });
 
@@ -874,9 +878,9 @@
                 minLength: 0,
             });
 
-            // Prevent decimals in quantity fields
+            // Allow decimals in quantity fields; block invalid scientific/sign characters
             $(document).on('keydown', '.main_qty, .sub_qty', function(e) {
-                if (e.key === '.' || e.key === ',' || e.key === 'e' || e.key === 'E' || e.key === '+' || e.key === '-') {
+                if (e.key === ',' || e.key === 'e' || e.key === 'E' || e.key === '+' || e.key === '-') {
                     e.preventDefault();
                 }
             });
@@ -885,7 +889,8 @@
                 if (e.target.classList.contains('btn-increase')) {
                     let input = e.target.closest('.input-group').querySelector('.main_qty');
                     if (input && !input.hasAttribute('readonly')) {
-                        input.value = parseInt(input.value || 0) + 1;
+                        let nextVal = (parseFloat(input.value || 0) || 0) + 1;
+                        input.value = Number.isInteger(nextVal) ? nextVal : parseFloat(nextVal.toFixed(2));
                         $(input).trigger('input');
                     }
                 }
@@ -896,9 +901,10 @@
                         let row = input.closest('tr');
                         let hasSubUnit = row ? (row.querySelector('.has_sub_unit')?.value === "true") : false;
                         let minVal = hasSubUnit ? 0 : 1;
-                        let currentVal = parseInt(input.value || 0);
+                        let currentVal = parseFloat(input.value || 0) || 0;
                         if (currentVal > minVal) {
-                            input.value = currentVal - 1;
+                            let nextVal = Math.max(minVal, currentVal - 1);
+                            input.value = Number.isInteger(nextVal) ? nextVal : parseFloat(nextVal.toFixed(2));
                             $(input).trigger('input');
                         }
                     }
@@ -916,6 +922,7 @@
                     db_pid_array = db_pid_array.filter((id) => String(id) !== String(productId));
                 }
 
+                updatePurchaseSerial(); // Re-adjust serial numbers automatically
                 toggleSubmitAndResetButtons(); // Hide buttons if table is empty
                 updateGrandTotal(); // Recalculate grand total after removing a row
             });
@@ -1221,6 +1228,7 @@
             $(".reset_button").on("click", function() {
                 $("#table_body").empty();
                 db_pid_array = [];
+                updatePurchaseSerial();
                 $("input[name='estimated_amount']").val("0");
                 $("input[name='discount_amount']").val("0");
                 $("input[name='total_amount']").val("0");
