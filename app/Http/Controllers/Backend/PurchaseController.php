@@ -1190,60 +1190,70 @@ class PurchaseController extends Controller
         $filterBranchId = $request->branch_id ?? session('branch_filter_id', auth()->user()->branch_id);
         $targetBranchId = ($userBranchId == 1) ? $filterBranchId : $userBranchId;
 
-        // Try to resolve as a variation barcode first
-        $resolved = $query !== '' ? resolveProductAndVariationFromBarcode($query) : ['product_id' => null];
+        $baseQuery = Product::where('status', 1);
 
-        if (!empty($resolved['product_id'])) {
-            // Exact variation barcode match — return just that product if in branch
-            $productsQuery = \App\Models\Product::where('id', $resolved['product_id'])
-                ->where('status', 1);
+        if ($companyFilter !== '') {
+            $baseQuery->where('company', $companyFilter);
+        }
 
-            if ($targetBranchId) {
-                $productsQuery->whereExists(function ($q) use ($targetBranchId) {
-                    $q->select(DB::raw(1))
-                        ->from('branch_products')
-                        ->whereColumn('branch_products.product_id', 'products.id')
-                        ->where('branch_products.branch_id', $targetBranchId);
-                });
+        if ($targetBranchId) {
+            $baseQuery->whereExists(function ($q) use ($targetBranchId) {
+                $q->select(DB::raw(1))
+                    ->from('branch_products')
+                    ->whereColumn('branch_products.product_id', 'products.id')
+                    ->where('branch_products.branch_id', $targetBranchId);
+            });
+        }
+
+        if (env('APP_IMEI') != 'yes') {
+            $baseQuery->where(function ($q) {
+                $q->where('imei', '!=', 1)->orWhereNull('imei');
+            });
+        }
+
+        // 1. Fast exact barcode match first
+        if ($query !== '') {
+            $exact = (clone $baseQuery)->where('barcode', $query)->limit(10)->get();
+            if ($exact->isNotEmpty()) {
+                return response()->json($exact);
             }
+        }
 
-            if ($companyFilter !== '') {
-                $productsQuery->where('company', $companyFilter);
+        // 2. Fallback: search by name, barcode, or company
+        $productsQuery = clone $baseQuery;
+        if ($query !== '') {
+            $productsQuery->where(function ($q) use ($query) {
+                $q->where('name', 'LIKE', '%' . $query . '%')
+                    ->orWhere('barcode', 'LIKE', '%' . $query . '%')
+                    ->orWhere('company', 'LIKE', '%' . $query . '%');
+            });
+        }
+
+        $products = $productsQuery
+            ->when($query !== '', function ($q) use ($query) {
+                $q->orderByRaw('CASE WHEN barcode = ? THEN 0 WHEN barcode LIKE ? THEN 1 WHEN name LIKE ? THEN 2 ELSE 3 END', [
+                    $query,
+                    $query . '%',
+                    $query . '%',
+                ]);
+            })
+            ->orderBy('name', 'asc')
+            ->limit(15)
+            ->get();
+
+        // 3. Variation barcode fallback only if no normal match and input looks like a barcode
+        if ($products->isEmpty() && $query !== '' && env('APP_SC') == 'yes' && strpos($query, ' ') === false) {
+            try {
+                $resolved = resolveProductAndVariationFromBarcode($query);
+                if (!empty($resolved['product_id'])) {
+                    $products = (clone $baseQuery)
+                        ->where('id', $resolved['product_id'])
+                        ->limit(10)
+                        ->get();
+                }
+            } catch (\Throwable $e) {
+                // Gracefully ignore DB regex compatibility issues on older MySQL versions
             }
-
-            $products = $productsQuery->limit(10)->get();
-        } else {
-            // Fallback: search by name, barcode, or company
-            $productsQuery = Product::where('status', 1);
-
-            if ($companyFilter !== '') {
-                $productsQuery->where('company', $companyFilter);
-            }
-
-            if ($query !== '') {
-                $productsQuery->where(function ($q) use ($query) {
-                    $q->where('name', 'LIKE', '%' . $query . '%')
-                        ->orWhere('barcode', 'LIKE', '%' . $query . '%')
-                        ->orWhere('company', 'LIKE', '%' . $query . '%');
-                });
-            }
-
-            if ($targetBranchId) {
-                $productsQuery->whereExists(function ($q) use ($targetBranchId) {
-                    $q->select(DB::raw(1))
-                        ->from('branch_products')
-                        ->whereColumn('branch_products.product_id', 'products.id')
-                        ->where('branch_products.branch_id', $targetBranchId);
-                });
-            }
-
-            if (env('APP_IMEI') != 'yes') {
-                $productsQuery->where(function ($q) {
-                    $q->where('imei', '!=', 1)->orWhereNull('imei');
-                });
-            }
-
-            $products = $productsQuery->orderBy('name', 'asc')->limit(15)->get();
         }
 
         return response()->json($products);

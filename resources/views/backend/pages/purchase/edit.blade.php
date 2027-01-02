@@ -128,12 +128,12 @@
                                     <div class="mt-2">
                                         <label class="form-label font-weight-bold mb-1">{{ __('Company Name') }}</label>
                                         <select class="select2" id="company_filter" name="company_filter">
-                                            <option value="">{{ __('All Companies') }}</option>
+                                            <option value="" selected>{{ __('All Companies') }}</option>
                                             @foreach ($companies ?? [] as $company)
-                                                <option value="{{ $company }}" {{ ($existingCompanies->count() === 1 && $existingCompanies->first() === $company) ? 'selected' : '' }}>{{ $company }}</option>
+                                                <option value="{{ $company }}">{{ $company }}</option>
                                             @endforeach
                                         </select>
-                                        @if ($existingCompanies->count() > 1)
+                                        @if ($existingCompanies->count() > 0)
                                             <div class="mt-1">
                                                 @foreach ($existingCompanies as $comp)
                                                     <span class="badge badge-info mr-1">{{ $comp }}</span>
@@ -575,17 +575,12 @@
             if (dueEl) dueEl.value = due.toFixed(2);
         };
 
-        var localData = localStorage.getItem('pos-items') ? JSON.parse(localStorage.getItem('pos-items')) : [];
+        var localData = [];
 
         function showList() {
-            if (localData.length > 0) {
-                localData.forEach((item, index) => {
-                    domPrepend(item, index);
-                });
-            }
+            // Do not load POS localStorage items into Purchase Edit table
         }
 
-        showList();
         estimatedAmount();
         $('.select2-rack').select2({ placeholder: "{{ __('Select Rack') }}", width: '100%' });
 
@@ -681,7 +676,7 @@
         }
 
         function addProductToCard(data, variation_code = null) {
-            storedata(data);
+            if (!data || !data.product) return;
             domPrepend(data, null, variation_code);
             estimatedAmount();
         }
@@ -690,35 +685,64 @@
         var variation_code = '';
         $("#product_search").autocomplete({
             source: function(req, res) {
-                let barcode = req.term.substring(0, 6);
-                variation_code = req.term.substring(6);
+                let term = (req.term || '').trim();
+                variation_code = '';
                 let url = "{{ route('purchase.search') }}";
                 let branchId = $('#branch_id').val();
                 let company = $('#company_filter').val() || '';
-                $.get(url, {
-                    req: barcode,
-                    branch_id: branchId,
-                    company: company
-                }, (data) => {
-                    res($.map(data, function(item) {
-                        let compText = item.company ? " [" + item.company + "]" : "";
-                        return {
-                            id: item.id,
-                            label: item.name + compText + " - " + item.barcode,
-                            value: item.name + " " + item.barcode,
-                            price: item.purchase_price
+                $.ajax({
+                    url: url,
+                    type: 'GET',
+                    dataType: 'json',
+                    data: {
+                        req: term,
+                        branch_id: branchId,
+                        company: company
+                    },
+                    success: function(data) {
+                        if (!Array.isArray(data)) {
+                            res([]);
+                            return;
                         }
-                    })); // end res
-
+                        res($.map(data, function(item) {
+                            let compText = item.company ? " [" + item.company + "]" : "";
+                            return {
+                                id: item.id,
+                                label: item.name + compText + " - " + (item.barcode || ''),
+                                value: item.name + (item.barcode ? " " + item.barcode : ""),
+                                price: item.purchase_price,
+                                barcode: item.barcode || ''
+                            };
+                        }));
+                    },
+                    error: function() {
+                        res([]);
+                    }
                 });
             },
             select: function(event, ui) {
-
                 $(this).val(ui.item.value);
                 $("#search_product_id").val(ui.item.id);
                 let url = "{{ route('sc-search-product-id', 'my_id') }}".replace('my_id', ui.item.id);
-                $.get(url, (data) => {
+                let branchId = $('#branch_id').val();
+                $.get(url, { branch_id: branchId }, (data) => {
+                    if (!data || data.error || !data.product) {
+                        if (typeof iziToast !== 'undefined') {
+                            iziToast.error({
+                                title: "{{ __('Product not found') }}",
+                                position: "topRight",
+                            });
+                        }
+                        return;
+                    }
                     addProductToCard(data, variation_code);
+                }).fail(function() {
+                    if (typeof iziToast !== 'undefined') {
+                        iziToast.error({
+                            title: "{{ __('Failed to load product details') }}",
+                            position: "topRight",
+                        });
+                    }
                 });
 
                 $(this).val('');
@@ -726,14 +750,15 @@
                 return false;
             },
             response: function(event, ui) {
-                if (ui.content.length == 1) {
+                let term = ($('#product_search').val() || '').trim();
+                if (term !== '' && ui.content && ui.content.length === 1 && ui.content[0].barcode && ui.content[0].barcode.toString().toLowerCase() === term.toLowerCase()) {
                     ui.item = ui.content[0];
                     $(this).data('ui-autocomplete')._trigger('select', 'autocompleteselect', ui);
                     $(this).autocomplete('close');
-
                 }
             },
-            minLength: 0
+            minLength: 0,
+            delay: 200
         });
 
         // Manage Cart items
@@ -755,35 +780,32 @@
             });
         };
 
-        $(document).on('click', '.remove-btn', function() {
-            let itemIndex = $(this).attr('data-value');
-            localData.splice(itemIndex, 1);
-            localStorage.removeItem('pos-items');
-            localStorage.setItem('pos-items', JSON.stringify(localData))
+        $(document).on('click', '.remove-btn', function(e) {
+            e.preventDefault();
             $(this).parents('tr').remove();
             updatePurchaseSerial();
             estimatedAmount();
         });
 
         $("#clearList").on('click', function() {
-            localStorage.removeItem('pos-items');
             $("#tbody").html(empty);
             updatePurchaseSerial();
             estimatedAmount();
         });
 
         function domPrepend(data = null, index = null, variation_code = null) {
-            var name = data.product.name;
+            if (!data || !data.product) return;
+            var name = data.product.name || '';
             var quantity_data = '';
             var variation_data = ``;
             var indexToUse = nextRowIndex++;
-            if (data.variations.length > 0) {
-                variation_data +=
-                    `<input type="text" class="has_size" data-has-size="true" hidden>
+            var variations = Array.isArray(data.variations) ? data.variations : [];
+            if (variations.length > 0) {
+                variation_data += `<input type="text" class="has_size" data-has-size="true" hidden>
                                 <select name="product_variation_id[${indexToUse}]" id="variation_id" class="form-control size" required>
                                     <option value="">Select Variation</option>`;
 
-                $.each(data.variations, function(index, value) {
+                $.each(variations, function(index, value) {
                     if (parseFloat(value.stock) <= 0) return;
                     let selected = (value.id == variation_code) ? "selected" : "";
                     variation_data += "<option stock='" + value.stock + "' value='" + value.id + "' " + selected +
@@ -799,29 +821,33 @@
             if (data.product.is_service == 0) {
                 let isImei = data.product.imei == 1 || data.product.imei == '1';
                 let readonlyAttr = isImei ? 'readonly' : '';
-                if (data.product.unit.related_unit == null) {
+                let unitObj = data.product.unit || null;
+                let unitName = unitObj ? (unitObj.name || 'Pcs') : 'Pcs';
+                let relatedVal = unitObj ? (parseFloat(unitObj.related_value) || 1) : 1;
+                let stockNum = parseFloat(data.pure_stock !== undefined ? data.pure_stock : data.stock_qty) || 0;
+                if (!unitObj || unitObj.related_unit == null) {
                     quantity_data =
                         `<input type="text" class="has_sub_unit" hidden value="false">
-                            <label class="ml-2 mr-2" style="padding-top: 5px;">${data.product.unit.name}:</label>
-                            <input type="number" step="any" value="${data.stock_qty}" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" 
-                            data-value="${data.stock_qty}" data-related="${data.product.unit.related_value}" 
+                            <label class="ml-2 mr-2" style="padding-top: 5px;">${unitName}:</label>
+                            <input type="number" step="any" value="1" class="form-control col main_qty" name="new_main_qty[${indexToUse}]" 
+                            data-value="${stockNum}" data-related="${relatedVal}" 
                             ${readonlyAttr}
                             min="0"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">`;
                 } else {
                     quantity_data =
                         `<input type="text" class="has_sub_unit" hidden value="true">
-                            <input type="text" class="conversion" hidden value="${data.product.unit.related_value}">
-                            <label class="mr-1 ml-1" style="padding-top: 5px;">${data.product.unit.name}:</label>
-                            <input type="number" step="any" value="${Math.floor((parseFloat(data.stock_qty) || 0) / (parseFloat(data.product.unit.related_value) || 1))}" class="form-control col main_qty mr-1" name="new_main_qty[${indexToUse}]" 
-                            data-value="${data.stock_qty}" data-related="${data.product.unit.related_value}" 
+                            <input type="text" class="conversion" hidden value="${relatedVal}">
+                            <label class="mr-1 ml-1" style="padding-top: 5px;">${unitName}:</label>
+                            <input type="number" step="any" value="1" class="form-control col main_qty mr-1" name="new_main_qty[${indexToUse}]" 
+                            data-value="${stockNum}" data-related="${relatedVal}" 
                             ${readonlyAttr}
                             min="0"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">
 
-                            <label class="mr-1" style="padding-top: 5px;">${data.product.unit.related_unit ? data.product.unit.related_unit.name : 'sub'}:</label>
-                            <input type="number" step="any" value="${parseFloat(((parseFloat(data.stock_qty) || 0) % (parseFloat(data.product.unit.related_value) || 1)).toFixed(2))}" class="form-control sub_qty mr-1" style="width: 80px; flex: none;" name="new_sub_qty[${indexToUse}]"  
-                            min="0" max="${data.product.unit.related_value-1}"
+                            <label class="mr-1" style="padding-top: 5px;">${unitObj.related_unit ? unitObj.related_unit.name : 'sub'}:</label>
+                            <input type="number" step="any" value="0" class="form-control sub_qty mr-1" style="width: 80px; flex: none;" name="new_sub_qty[${indexToUse}]"  
+                            min="0" max="${Math.max(0, relatedVal - 1)}"
                             onchange="recalcRow(this)" oninput="recalcRow(this)">`;
                 }
             } else {
